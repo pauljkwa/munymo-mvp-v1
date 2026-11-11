@@ -430,8 +430,8 @@ export type InsertPushSubscription = typeof pushSubscriptions.$inferInsert;
 // ─── Referral Codes ──────────────────────────────────────────────────────────
 
 /**
- * One row per physical merch item.
- * Each item ships with a unique QR code pointing to munymo.com/r/[code].
+ * One row per physical merch item OR one per member (personal code).
+ * Each carries a unique QR code pointing to munymo.com/r/[code].
  *
  * Lifecycle:
  *   unassigned  — code generated, item not yet shipped / claimed
@@ -454,6 +454,10 @@ export const referralCodes = mysqlTable("referral_codes", {
   batchId: varchar("batchId", { length: 64 }),
   // The Munymo user who owns this code (null until enrolled)
   ownerId: int("ownerId"),
+  // Set only on a member's PERSONAL referral code (one per member, never
+  // changes once issued). NULL for merch-batch codes. Unique, so the database
+  // itself guarantees one personal code per member.
+  memberUserId: int("memberUserId").unique(),
   // Lifecycle status
   status: mysqlEnum("status", ["unassigned", "active", "suspended"])
     .default("unassigned")
