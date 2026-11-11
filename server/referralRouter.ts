@@ -360,6 +360,18 @@ export const referralRouter = router({
 
       if (!referral) throw new TRPCError({ code: "NOT_FOUND" });
 
+      // Never reactivate a code whose owner's account has been erased
+      if (referral.ownerId) {
+        const [owner] = await db
+          .select({ clerkId: users.clerkId, openId: users.openId })
+          .from(users)
+          .where(eq(users.id, referral.ownerId))
+          .limit(1);
+        if (owner && owner.clerkId === null && owner.openId === null) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Owner's account was erased; code stays suspended." });
+        }
+      }
+
       // Only reactivate to 'active' if it has an owner; otherwise back to 'unassigned'
       const newStatus = referral.ownerId ? "active" : "unassigned";
 

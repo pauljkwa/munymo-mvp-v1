@@ -8,7 +8,7 @@ import { Link } from "wouter";
  */
 export function ReferralQrCard() {
   const { data, isLoading, isError } = trpc.referral.myPersonalCode.useQuery(undefined, {
-    staleTime: Infinity,
+    staleTime: 60_000,
     retry: 1,
   });
   const [copied, setCopied] = useState(false);
@@ -21,7 +21,7 @@ export function ReferralQrCard() {
   if (isLoading) {
     return (
       <div className="rounded-2xl p-5" style={cardStyle}>
-        <div className="rounded-xl" style={{ width: 200, height: 200, background: "var(--color-border)" }} />
+        <div className="rounded-xl" style={{ width: 224, height: 224, background: "var(--color-border)" }} />
       </div>
     );
   }

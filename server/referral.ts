@@ -1,7 +1,8 @@
 /**
  * Referral QR Code System
  * =======================
- * Handles the /r/[code] redirect endpoint that is embedded in every merch QR code.
+ * Handles the /r/[code] redirect endpoint embedded in every referral QR code
+ * (merch items and members' personal codes) and the QR image endpoints.
  *
  * Flow:
  *   1. Visitor scans QR → GET /r/X7K2M9PQ
@@ -9,8 +10,8 @@
  *   3. If active: records a scan event, sets a referral cookie, redirects to /
  *   4. If unassigned/suspended/not found: redirects to / with no cookie
  *
- * The referral cookie (munymo_ref) is read during Clerk's post-signup webhook
- * to attribute the new user to the code owner.
+ * The referral cookie (munymo_ref) is read client-side after first sign-in
+ * (ReferralAttribution -> referral.attributeSignup) to credit the code owner.
  *
  * Attribution window: 30 days from scan.
  */
@@ -65,7 +66,7 @@ export function buildReferralUrl(code: string): string {
 /** Link-preview fetchers and crawlers must not count as scans. */
 export function isLinkPreviewBot(userAgent: string | undefined): boolean {
   if (!userAgent) return true;
-  return /bot|crawler|spider|facebookexternalhit|whatsapp|slack|telegram|discord|twitter|linkedin|skype|preview|embedly|curl|wget|headless/i.test(
+  return /bot\b|bot\/|crawler|spider|facebookexternalhit|whatsapp\/|slack-imgproxy|skypeuripreview|linkedinbot|embedly|curl|wget|headless|link ?preview/i.test(
     userAgent
   );
 }
