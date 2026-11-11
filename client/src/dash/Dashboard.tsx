@@ -316,7 +316,7 @@ function GrowthSection({ d }: { d: DashboardData["growth"] }) {
 
       <div className="mt-5">
         <TileGrid>
-          <Tile label="Referral codes" value={d.referrals.codes} hint="enrolled by an owner" />
+          <Tile label="Referral codes" value={d.referrals.codes} hint="active, personal and merch" />
           <Tile label="Referral events" value={d.referrals.events30d} hint="scans and sign-ups, 30 days" />
           <Tile label="Lessons completed" value={d.lessonsCompleted30d} hint="30 days" />
           <Tile label="Practice picks" value={d.practicePicks30d} hint="30 days" />

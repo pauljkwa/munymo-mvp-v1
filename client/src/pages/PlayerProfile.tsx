@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import { NotificationSettings } from "@/components/NotificationSettings";
+import { ReferralQrCard } from "@/components/ReferralQrCard";
 
 // ─── Section Wrapper ──────────────────────────────────────────────────────────
 
@@ -537,6 +538,11 @@ export default function PlayerProfile() {
               </button>
             </div>
           </div>
+        </Section>
+
+        {/* ── Invite Friends ── */}
+        <Section title="Invite Friends">
+          <ReferralQrCard />
         </Section>
 
         {/* ── Tier / Upgrade ── */}

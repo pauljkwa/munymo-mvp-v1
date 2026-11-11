@@ -7,6 +7,7 @@
  *   referral.claim       — enrol a code (link it to the authenticated user's account)
  *
  * Protected (authenticated users):
+ *   referral.myPersonalCode — the member's personal code (created on first call)
  *   referral.myStats     — get the user's referral dashboard data
  *   referral.myCodes     — list all codes owned by the user
  *   referral.attributeSignup — attribute this signup to the referral cookie that
@@ -25,7 +26,13 @@ import { eq, and, desc, sql, gte } from "drizzle-orm";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
 import { referralCodes, referralEvents, users } from "../drizzle/schema";
-import { generateReferralCode, REFERRAL_ATTRIBUTION_DAYS } from "./referral";
+import {
+  generateReferralCode,
+  REFERRAL_ATTRIBUTION_DAYS,
+  buildReferralUrl,
+  decideAttribution,
+  getOrCreateMemberCode,
+} from "./referral";
 
 // ─── Admin guard (inline — mirrors routers.ts pattern) ────────────────────────
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
@@ -62,6 +69,10 @@ export const referralRouter = router({
 
       if (referral.status === "suspended") {
         throw new TRPCError({ code: "FORBIDDEN", message: "This code has been suspended. Please contact support." });
+      }
+
+      if (referral.memberUserId !== null) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "This is a member's personal code and cannot be enrolled." });
       }
 
       // Already claimed by this user — idempotent success
@@ -113,10 +124,6 @@ export const referralRouter = router({
         )
         .limit(1);
 
-      if (existing) {
-        return { ok: false, reason: "Already attributed" };
-      }
-
       // Parse code from cookie value (format: "CODE:timestamp")
       const codeStr = String(input.referralCookieValue).split(":")[0].toUpperCase();
 
@@ -126,29 +133,34 @@ export const referralRouter = router({
         .where(eq(referralCodes.code, codeStr))
         .limit(1);
 
-      if (!referral || referral.status !== "active") {
-        return { ok: false, reason: "Code not active" };
+      // Find the most recent scan event for this cookie within the attribution window
+      let scanEvent: typeof referralEvents.$inferSelect | undefined;
+      if (referral) {
+        const windowStart = new Date(
+          Date.now() - REFERRAL_ATTRIBUTION_DAYS * 24 * 60 * 60 * 1000
+        );
+        [scanEvent] = await db
+          .select()
+          .from(referralEvents)
+          .where(
+            and(
+              eq(referralEvents.referralCodeId, referral.id),
+              eq(referralEvents.eventType, "scan"),
+              eq(referralEvents.referralCookie, input.referralCookieValue),
+              gte(referralEvents.createdAt, windowStart)
+            )
+          )
+          .limit(1);
       }
 
-      // Find the most recent scan event for this cookie within the attribution window
-      const windowStart = new Date(
-        Date.now() - REFERRAL_ATTRIBUTION_DAYS * 24 * 60 * 60 * 1000
-      );
-      const [scanEvent] = await db
-        .select()
-        .from(referralEvents)
-        .where(
-          and(
-            eq(referralEvents.referralCodeId, referral.id),
-            eq(referralEvents.eventType, "scan"),
-            eq(referralEvents.referralCookie, input.referralCookieValue),
-            gte(referralEvents.createdAt, windowStart)
-          )
-        )
-        .limit(1);
-
-      if (!scanEvent) {
-        return { ok: false, reason: "No matching scan within attribution window" };
+      const decision = decideAttribution({
+        alreadyAttributed: !!existing,
+        code: referral ? { status: referral.status, ownerId: referral.ownerId } : null,
+        scan: scanEvent ? { createdAt: scanEvent.createdAt } : null,
+        user: { id: newUserId, createdAt: ctx.user.createdAt },
+      });
+      if (!decision.ok || !referral || !scanEvent) {
+        return { ok: false, reason: decision.ok ? "Code not active" : decision.reason };
       }
 
       // Create signup attribution event
@@ -165,11 +177,26 @@ export const referralRouter = router({
       // Increment signup counter
       await db
         .update(referralCodes)
-        .set({ totalSignups: (referral.totalSignups ?? 0) + 1 })
+        .set({ totalSignups: sql`${referralCodes.totalSignups} + 1` })
         .where(eq(referralCodes.id, referral.id));
 
       return { ok: true, ownerId: referral.ownerId };
     }),
+
+  /**
+   * The member's personal referral code. Created on first call, then always
+   * the same. Idempotent, so a query rather than a mutation.
+   */
+  myPersonalCode: protectedProcedure.query(async ({ ctx }) => {
+    const row = await getOrCreateMemberCode(ctx.user.id);
+    return {
+      code: row.code,
+      url: buildReferralUrl(row.code),
+      status: row.status,
+      totalScans: row.totalScans ?? 0,
+      totalSignups: row.totalSignups ?? 0,
+    };
+  }),
 
   /**
    * Get the authenticated user's referral stats summary.
@@ -183,6 +210,7 @@ export const referralRouter = router({
         id: referralCodes.id,
         code: referralCodes.code,
         merchType: referralCodes.merchType,
+        memberUserId: referralCodes.memberUserId,
         status: referralCodes.status,
         enrolledAt: referralCodes.enrolledAt,
         totalScans: referralCodes.totalScans,
@@ -274,6 +302,7 @@ export const referralRouter = router({
           code: referralCodes.code,
           merchType: referralCodes.merchType,
           batchId: referralCodes.batchId,
+          memberUserId: referralCodes.memberUserId,
           status: referralCodes.status,
           enrolledAt: referralCodes.enrolledAt,
           totalScans: referralCodes.totalScans,

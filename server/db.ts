@@ -205,6 +205,9 @@ export async function eraseUserPersonalData(userId: number): Promise<void> {
   // A signed-in vote is keyed "user:<id>", which would keep pointing at the
   // erased account. Losing one survey answer is harmless; keeping the link is not.
   await db.delete(marketVotes).where(eq(marketVotes.userId, userId));
+  // A deleted member's printed QR must stop recording scans against them. The
+  // row is kept (suspended) so the code is never re-issued to anyone else.
+  await db.update(referralCodes).set({ status: "suspended" }).where(eq(referralCodes.ownerId, userId));
 }
 
 export async function getAllUsers() {

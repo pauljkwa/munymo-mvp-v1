@@ -19,12 +19,15 @@ import type { Express, Request, Response } from "express";
 import crypto from "crypto";
 import { getDb } from "./db";
 import { referralCodes, referralEvents } from "../drizzle/schema";
-import { eq, and, gte } from "drizzle-orm";
+import { eq, and, gte, sql } from "drizzle-orm";
+import QRCode from "qrcode";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 export const REFERRAL_COOKIE = "munymo_ref";
 export const REFERRAL_ATTRIBUTION_DAYS = 30;
+/** Always the apex domain, never derived from the request host. */
+export const REFERRAL_BASE_URL = "https://munymo.com";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -48,6 +51,117 @@ export function generateReferralCode(): string {
   return code;
 }
 
+
+/** True for the 8-character codes generateReferralCode() produces. */
+export function isValidReferralCode(code: string): boolean {
+  return /^[A-HJ-NP-Z2-9]{8}$/.test(String(code).toUpperCase());
+}
+
+/** The URL a referral QR encodes. Contains nothing about the member. */
+export function buildReferralUrl(code: string): string {
+  return `${REFERRAL_BASE_URL}/r/${code.toUpperCase()}`;
+}
+
+/** Link-preview fetchers and crawlers must not count as scans. */
+export function isLinkPreviewBot(userAgent: string | undefined): boolean {
+  if (!userAgent) return true;
+  return /bot|crawler|spider|facebookexternalhit|whatsapp|slack|telegram|discord|twitter|linkedin|skype|preview|embedly|curl|wget|headless/i.test(
+    userAgent
+  );
+}
+
+const QR_COLORS = { dark: "#000000", light: "#ffffff" };
+
+/** Vector QR (print-ready). Same code in, same image out, for ever. */
+export function renderReferralQrSvg(code: string): Promise<string> {
+  return QRCode.toString(buildReferralUrl(code), {
+    type: "svg",
+    errorCorrectionLevel: "Q",
+    margin: 4,
+    color: QR_COLORS,
+  });
+}
+
+/** 2048x2048 PNG QR (about 17 cm at 300 dpi). */
+export function renderReferralQrPng(code: string): Promise<Buffer> {
+  return QRCode.toBuffer(buildReferralUrl(code), {
+    type: "png",
+    errorCorrectionLevel: "Q",
+    margin: 4,
+    width: 2048,
+    color: QR_COLORS,
+  });
+}
+
+export type AttributionDecision = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Pure decision for attributing a signup to a referral code. Order of checks:
+ * already attributed, code missing/inactive, self-referral, no scan in window,
+ * account predates the scan (only genuinely new accounts count as signups).
+ */
+export function decideAttribution(input: {
+  alreadyAttributed: boolean;
+  code: { status: string; ownerId: number | null } | null;
+  scan: { createdAt: Date } | null;
+  user: { id: number; createdAt: Date };
+}): AttributionDecision {
+  if (input.alreadyAttributed) return { ok: false, reason: "Already attributed" };
+  if (!input.code || input.code.status !== "active") {
+    return { ok: false, reason: "Code not active" };
+  }
+  if (input.code.ownerId !== null && input.code.ownerId === input.user.id) {
+    return { ok: false, reason: "Self-referral" };
+  }
+  if (!input.scan) {
+    return { ok: false, reason: "No matching scan within attribution window" };
+  }
+  if (input.user.createdAt.getTime() < input.scan.createdAt.getTime()) {
+    return { ok: false, reason: "Account predates scan" };
+  }
+  return { ok: true };
+}
+
+/**
+ * Returns the member's personal referral code, creating it on first call.
+ * Never updates or deletes an existing personal row: the code never changes.
+ */
+export async function getOrCreateMemberCode(userId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database unavailable");
+
+  const find = async () => {
+    const [row] = await db
+      .select()
+      .from(referralCodes)
+      .where(eq(referralCodes.memberUserId, userId))
+      .limit(1);
+    return row;
+  };
+
+  const existing = await find();
+  if (existing) return existing;
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await db.insert(referralCodes).values({
+        code: generateReferralCode(),
+        merchType: "other",
+        ownerId: userId,
+        memberUserId: userId,
+        status: "active",
+        enrolledAt: new Date(),
+      });
+    } catch {
+      // Either another request created this member's code first, or the random
+      // code collided with an existing one. Re-check, then retry if needed.
+    }
+    const row = await find();
+    if (row) return row;
+  }
+  throw new Error("Could not create member referral code");
+}
+
 // ─── Route Registration ───────────────────────────────────────────────────────
 
 export function registerReferralRoutes(app: Express): void {
@@ -59,6 +173,12 @@ export function registerReferralRoutes(app: Express): void {
    */
   app.get("/r/:code", async (req: Request, res: Response) => {
     const { code } = req.params;
+    res.setHeader("Cache-Control", "no-store");
+
+    // Link-preview bots and crawlers: no scan, no cookie
+    if (isLinkPreviewBot(req.headers["user-agent"])) {
+      return res.redirect(302, "/");
+    }
 
     try {
       // Look up the code
@@ -77,12 +197,12 @@ export function registerReferralRoutes(app: Express): void {
       }
 
       const fingerprint = deviceFingerprint(req);
-      const cookieValue = `${code.toUpperCase()}:${Date.now()}`;
+      let cookieValue = `${code.toUpperCase()}:${Date.now()}`;
 
       // Check for a recent scan from this device to avoid duplicate scan counts
       const windowStart = new Date(Date.now() - 60 * 60 * 1000); // 1-hour dedup window
       const [recentScan] = await db
-        .select({ id: referralEvents.id })
+        .select({ id: referralEvents.id, referralCookie: referralEvents.referralCookie })
         .from(referralEvents)
         .where(
           and(
@@ -94,7 +214,11 @@ export function registerReferralRoutes(app: Express): void {
         )
         .limit(1);
 
-      if (!recentScan) {
+      if (recentScan) {
+        // Re-scan inside the dedup window: keep the stored cookie value so
+        // attribution can still find the original scan row.
+        if (recentScan.referralCookie) cookieValue = recentScan.referralCookie;
+      } else {
         // Record scan event
         await db.insert(referralEvents).values({
           referralCodeId: referral.id,
@@ -108,7 +232,7 @@ export function registerReferralRoutes(app: Express): void {
         // Increment scan counter on the code
         await db
           .update(referralCodes)
-          .set({ totalScans: (referral.totalScans ?? 0) + 1 })
+          .set({ totalScans: sql`${referralCodes.totalScans} + 1` })
           .where(eq(referralCodes.id, referral.id));
       }
 
@@ -127,6 +251,36 @@ export function registerReferralRoutes(app: Express): void {
     } catch (err) {
       console.error("[referral] Error handling QR scan:", err);
       return res.redirect(302, "/");
+    }
+  });
+
+  /**
+   * GET /api/referral/qr/CODE.svg | CODE.png
+   * Public, no lookup. Can only ever encode https://munymo.com/r/<valid code>.
+   * ?download=1 sends it as an attachment.
+   */
+  app.get("/api/referral/qr/:file", async (req: Request, res: Response) => {
+    const file = String(req.params.file);
+    const dot = file.lastIndexOf(".");
+    const code = dot > 0 ? file.slice(0, dot).toUpperCase() : "";
+    const ext = dot > 0 ? file.slice(dot + 1).toLowerCase() : "";
+
+    if ((ext !== "svg" && ext !== "png") || !isValidReferralCode(code)) {
+      return res.status(404).type("text/plain").send("Not found");
+    }
+
+    try {
+      const body = ext === "svg" ? await renderReferralQrSvg(code) : await renderReferralQrPng(code);
+      res.setHeader("Content-Type", ext === "svg" ? "image/svg+xml; charset=utf-8" : "image/png");
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("X-Robots-Tag", "noindex");
+      if (req.query.download === "1") {
+        res.setHeader("Content-Disposition", `attachment; filename="munymo-qr-${code}.${ext}"`);
+      }
+      return res.send(body);
+    } catch (err) {
+      console.error("[referral] QR render failed:", err);
+      return res.status(500).type("text/plain").send("Could not render QR code");
     }
   });
 }

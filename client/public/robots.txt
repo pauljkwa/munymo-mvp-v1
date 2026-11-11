@@ -3,6 +3,7 @@ Allow: /
 Disallow: /admin
 Disallow: /dashboard
 Disallow: /profile
+Disallow: /r/
 # Google renders pages by running their JavaScript, and obeys robots.txt for
 # every request the page makes while rendering. The public pages load their
 # content from /api/trpc/, so it MUST stay crawlable — blocking it made every

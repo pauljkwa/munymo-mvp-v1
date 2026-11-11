@@ -5,7 +5,7 @@ export default function PrivacyPolicy() {
     <LegalPage
       title="Privacy Policy"
       subtitle="We collect what we need to run the game. We do not sell it, share it unnecessarily, or do anything with it that would make you uncomfortable if you knew about it."
-      lastUpdated="September 2026"
+      lastUpdated="November 2026"
     >
       <LegalSection title="1. What We Collect">
         <p>
@@ -82,6 +82,12 @@ export default function PrivacyPolicy() {
           Munymo uses a session cookie to keep you signed in between visits. This is a functional
           cookie — without it, you would have to sign in every time you opened the app, which would
           be annoying for everyone.
+        </p>
+        <p>
+          If you arrive through a member's invite link or QR code, we set one further first-party
+          cookie that remembers which invite brought you, for up to 30 days, so that member can be
+          credited if you join. It holds only the invite code and the time of your visit. The
+          inviting member sees a total count, never who you are.
         </p>
         <p>
           We do not use advertising cookies, tracking pixels, or any third-party cookies for
