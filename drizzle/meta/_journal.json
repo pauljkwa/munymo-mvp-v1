@@ -162,6 +162,13 @@
       "when": 1793617536661,
       "tag": "0022_conscious_molly_hayes",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "5",
+      "when": 1794376110714,
+      "tag": "0023_stormy_shinko_yamashiro",
+      "breakpoints": true
     }
   ]
 }
