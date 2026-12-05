@@ -1,5 +1,7 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { lessonPath } from "@shared/slugs";
+import { SettlementNote } from "@/components/SettlementNote";
+import { isDeadHeat, pickIsCorrect } from "@shared/settlement";
 import MoByline from "@/components/MoByline";
 import MoFourMetricsCard from "@/components/MoFourMetricsCard";
 import PerfectScoreConfetti from "@/components/PerfectScoreConfetti";
@@ -89,8 +91,10 @@ export default function GameResult() {
   const winnerTicker = winner === "A" ? game.companyATicker : game.companyBTicker;
   const loserTicker  = winner === "A" ? game.companyBTicker : game.companyATicker;
 
-  const gutCorrect       = myPick?.gutSelection === winner;
-  const finalCorrect     = myPick?.finalSelection === winner;
+  // A dead heat has no winner and credits every pick (shared/settlement.ts).
+  const deadHeat         = isDeadHeat(game);
+  const gutCorrect       = pickIsCorrect(game, myPick?.gutSelection);
+  const finalCorrect     = pickIsCorrect(game, myPick?.finalSelection);
   const validationCorrect =
     validationQ && myPick?.validationAnswer === validationQ.correctAnswer;
 
@@ -158,20 +162,22 @@ export default function GameResult() {
         >
           <Trophy size={40} className="mx-auto mb-4" style={{ color: "var(--color-brand)" }} />
           <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: "var(--color-brand)" }}>
-            {new Date(`${game.gameDate}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })} — Winner
+            {new Date(`${game.gameDate}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })} — {deadHeat ? "Dead heat" : "Winner"}
           </p>
-          <div className="ticker-chip mx-auto mb-2">{winnerTicker}</div>
+          {!deadHeat && <div className="ticker-chip mx-auto mb-2">{winnerTicker}</div>}
           <h2 className="font-display text-2xl" style={{ color: "var(--color-foreground)" }}>
-            {winnerName}
+            {deadHeat ? "No winner: every pick counts" : winnerName}
           </h2>
           {game.sector && (
             <p className="text-sm mt-1" style={{ color: "var(--color-subtle)" }}>
               {game.sector}
             </p>
           )}
-          <p className="text-sm mt-2" style={{ color: "var(--color-muted)" }}>
-            defeated <span className="font-semibold">{loserTicker}</span>
-          </p>
+          {!deadHeat && (
+            <p className="text-sm mt-2" style={{ color: "var(--color-muted)" }}>
+              defeated <span className="font-semibold">{loserTicker}</span>
+            </p>
+          )}
         </div>
 
         <LeaderboardNamePrompt gameId={gameId} className="mb-6" />
@@ -199,7 +205,7 @@ export default function GameResult() {
                   const perf = side === "A" ? perfA : perfB;
                   const start = side === "A" ? startA : startB;
                   const end = side === "A" ? endA : endB;
-                  const isWinner = game.winner === side;
+                  const isWinner = !deadHeat && game.winner === side;
                   const perfColor = perf == null ? "var(--color-subtle)" : perf >= 0 ? "var(--color-success)" : "var(--color-danger)";
                   return (
                     <div
@@ -235,10 +241,12 @@ export default function GameResult() {
                   Winning margin: <span className="font-semibold" style={{ color: "var(--color-foreground)" }}>{margin.toFixed(2)}%</span>
                 </p>
               )}
+              {/* Only when both figures above read the same: say who moved more, and by how much. */}
+              <SettlementNote game={game} className="mt-3" />
               {/* The rule, stated where the numbers are. A reader who divides
                   the two prices should get the percentage above it. */}
               <p className="text-[0.625rem] text-center mt-2" style={{ color: "var(--color-subtle)" }}>
-                Settled on each stock's move from the regular-session open to the close. The overnight gap doesn't count — picks lock at the open.
+                Settled on each stock's exact move from the regular-session open to the close; the percentages shown are rounded. The overnight gap doesn't count — picks lock at the open.
               </p>
             </div>
           );

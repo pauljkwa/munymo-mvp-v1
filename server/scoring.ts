@@ -11,6 +11,7 @@ import {
   type ConfidenceLevel,
   type DayKind,
 } from "@shared/const";
+import { compareExactMoves } from "@shared/settlement";
 
 // ─── Scoring v2 (2026-10-07) ──────────────────────────────────────────────────
 //
@@ -276,7 +277,11 @@ export function resolveWinner(
 // ─── Settlement from prices (Decision 6, made canonical 2026-09-17) ──────────
 /**
  * The rule: each company's move is measured from the regular-session OPEN to
- * the regular-session CLOSE, in percent. Higher move wins; a tie goes to A.
+ * the regular-session CLOSE, in percent. The larger EXACT move wins. The
+ * two-decimal percentages are for display only: since 2026-12-05 they never
+ * decide a winner (see shared/settlement.ts for the FTNT/NET game that
+ * prompted this). An exact dead heat sets `deadHeat`, and every pick is then
+ * scored as correct; `winner` is "A" only because the column needs a value.
  *
  * Why the server derives this instead of trusting the agent's percentages:
  * the agent reads "today's % change" off a quote page, and that figure is
@@ -318,6 +323,8 @@ export interface Settlement {
   companyBPerf?: number;
   /** true when perf and winner were computed from the four prices */
   derivedFromPrices: boolean;
+  /** true when the two exact moves are equal: no winner, every pick counts as correct */
+  deadHeat: boolean;
   /** disagreements between the agent's figures and the derived ones — log and report, don't fail */
   warnings: string[];
 }
@@ -351,6 +358,7 @@ export function settleFromPrices(input: SettlementInput): Settlement | { error: 
       companyAPerf: input.companyAPerf ?? undefined,
       companyBPerf: input.companyBPerf ?? undefined,
       derivedFromPrices: false,
+      deadHeat: false,
       warnings: ["Settled on agent figures: open/close prices were not all supplied"],
     };
   }
@@ -366,7 +374,10 @@ export function settleFromPrices(input: SettlementInput): Settlement | { error: 
     };
   }
 
-  const winner: "A" | "B" = perfA >= perfB ? "A" : "B";
+  // Exact comparison, not perfA >= perfB: those are rounded to two decimals.
+  const cmp = compareExactMoves(input);
+  const deadHeat = cmp === 0;
+  const winner: "A" | "B" = cmp === -1 ? "B" : "A";
   const warnings: string[] = [];
 
   const check = (ticker: string, agent: number | null | undefined, derived: number) => {
@@ -382,7 +393,7 @@ export function settleFromPrices(input: SettlementInput): Settlement | { error: 
     const agentWinner = w === input.tickerA.toUpperCase() ? "A" : w === input.tickerB.toUpperCase() ? "B" : null;
     if (agentWinner === null) {
       warnings.push(`winnerTicker '${input.winnerTicker}' matches neither company — winner taken from prices`);
-    } else if (agentWinner !== winner) {
+    } else if (agentWinner !== winner && !deadHeat) {
       const derivedTicker = winner === "A" ? input.tickerA : input.tickerB;
       warnings.push(
         `agent named ${input.winnerTicker} the winner but open-to-close prices favour ${derivedTicker} ` +
@@ -391,7 +402,7 @@ export function settleFromPrices(input: SettlementInput): Settlement | { error: 
     }
   }
 
-  return { winner, companyAPerf: perfA, companyBPerf: perfB, derivedFromPrices: true, warnings };
+  return { winner, companyAPerf: perfA, companyBPerf: perfB, derivedFromPrices: true, deadHeat, warnings };
 }
 
 // ─── Leaderboard Qualification ────────────────────────────────────────────────

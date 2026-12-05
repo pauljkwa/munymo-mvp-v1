@@ -18,6 +18,7 @@
  * so nothing here is on the critical path of a run.
  */
 
+import { closeCallText, compareExactMoves } from "@shared/settlement";
 export type SessionBar = { open: number; close: number };
 
 export type PairSessionBars = {
@@ -199,6 +200,18 @@ export function summarizeSessionBars(p: PairSessionBars): string {
  * is the whole point: the agent must never again translate "prices not found
  * in search" into `marketClosed: true` when the exchange traded.
  */
+/** Only on a day when both moves show the same two-decimal figure: tell the agent who actually won, and why. */
+function closeCallLineForAgent(p: PairSessionBars): string {
+  if (!p.a || !p.b) return "";
+  const note = closeCallText({
+    companyATicker: p.tickerA,
+    companyBTicker: p.tickerB,
+    companyAStartPrice: p.a.open, companyAEndPrice: p.a.close,
+    companyBStartPrice: p.b.open, companyBEndPrice: p.b.close,
+  });
+  return note ? `SETTLEMENT NOTE — write the result around this, do not call it a tie-break: ${note}\n` : "";
+}
+
 export function describeSessionBarsForAgent(gameId: number, p: PairSessionBars): string {
   const head =
     `SERVER-FETCHED SESSION PRICES for the concluded game #${gameId} (${p.tickerA} vs ${p.tickerB}, ${p.dateEt}), ` +
@@ -207,6 +220,7 @@ export function describeSessionBarsForAgent(gameId: number, p: PairSessionBars):
     return (
       head +
       `- ${fmtBar(p.tickerA, p.a)}\n- ${fmtBar(p.tickerB, p.b)}\n` +
+      closeCallLineForAgent(p) +
       `These four prices are CANONICAL: use them verbatim as companyAStartPrice/companyAEndPrice/companyBStartPrice/` +
       `companyBEndPrice and compute the two open-to-close moves from them. Because bars exist for this date, the market ` +
       `WAS open — do not set "marketClosed": true and do not set "today": null. Use web_search only for the narrative ` +
@@ -250,7 +264,12 @@ export type CrossCheck = {
 export const PRICE_TOLERANCE_PCT = 0.5;
 
 function winnerFromBars(a: SessionBar, b: SessionBar): "A" | "B" {
-  return pctOpenToClose(a) >= pctOpenToClose(b) ? "A" : "B"; // tie → A, same as settleFromPrices
+  // Exact comparison, same as settleFromPrices: pctOpenToClose is rounded and must not decide a winner.
+  const cmp = compareExactMoves({
+    companyAStartPrice: a.open, companyAEndPrice: a.close,
+    companyBStartPrice: b.open, companyBEndPrice: b.close,
+  });
+  return cmp === -1 ? "B" : "A";
 }
 
 /**

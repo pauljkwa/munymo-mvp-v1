@@ -117,6 +117,10 @@ const FAQ_ITEMS = [
     a: `A perfect day is 100 points. The call is ${SCORE_WEIGHTS.call}: did your final pick win? Your reason is ${SCORE_WEIGHTS.reason}: name the highlighted metric behind your pick and which company it favors, and the points are yours when your pick agrees with your reason. Confidence is ${SCORE_WEIGHTS.conf}: Toss-up, Leaning or Confident, scored on a published table where honesty pays. The reading check is ${SCORE_WEIGHTS.check}: one question that needs both columns of the research panel. There is no timer. All scores are calculated on our servers after results are published, so no score can be gamed or disputed.`,
   },
   {
+    q: "How is the winner decided, and what happens in a tie?",
+    a: "The winner is the company whose share price moved more from the regular-session open to the close, in percent. The overnight gap does not count, because picks lock at the open. Results show each move rounded to two decimals, but the winner is decided on the exact move, so two companies that both show +4.14% are not a tie: the one that moved a fraction more wins, and the results page spells out the extra decimals. Only if the two moves are exactly equal is it a dead heat. Then there is no winner and every pick counts as correct.",
+  },
+  {
     q: "Do I need trading or investing experience to play?",
     a: "No. Munymo is daily calisthenics for your financial brain, whichever end of the spectrum you're on. If you're new to markets, the plain-English research briefs and daily repetition build genuine intuition from zero. If you already know your way around a balance sheet, it's a kickstart before the US open — morning in New York, evening in Sydney — or five focused minutes on the train — and the leaderboard doesn't care which one you are.",
   },

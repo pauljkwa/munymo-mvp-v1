@@ -1,3 +1,5 @@
+import { SettlementNote } from "@/components/SettlementNote";
+import { isDeadHeat } from "@shared/settlement";
 import { trpc } from "@/lib/trpc";
 import MoByline from "@/components/MoByline";
 import MoFourMetricsCard from "@/components/MoFourMetricsCard";
@@ -154,8 +156,9 @@ export default function ArchiveGame() {
                 Winner
               </p>
               <p className="font-semibold" style={{ color: "var(--color-foreground)" }}>
-                {winnerTicker} — {winnerName}
+                {isDeadHeat(game) ? "Dead heat: no winner" : `${winnerTicker} — ${winnerName}`}
               </p>
+              <SettlementNote game={game} className="mt-2" />
               {/* The payoff sits a long scroll down on a phone; let the
                   reader jump straight to it. */}
               {research?.hindsightSpotlight && (

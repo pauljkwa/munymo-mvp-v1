@@ -1256,14 +1256,30 @@ describe("settleFromPrices — prices are canonical", () => {
     expect(r.warnings).toEqual([]);
   });
 
-  it("a tie goes to company A", () => {
+  it("an exact dead heat is flagged, and is not a win for A on the merits", () => {
     const r = settleFromPrices({
       ...base,
       companyAStartPrice: 100, companyAEndPrice: 101,
       companyBStartPrice: 200, companyBEndPrice: 202,
     });
     if ("error" in r) throw new Error(r.error);
-    expect(r.winner).toBe("A");
+    expect(r.deadHeat).toBe(true);
+    expect(r.winner).toBe("A"); // placeholder only: the column needs a value, nothing is scored against it
+  });
+
+  // 2026-12-04, FTNT vs NET: both rounded to +4.14% and the old rule gave it
+  // to FTNT (company A) as a "tie", though NET moved more.
+  it("settles on the exact move when both round to the same percentage", () => {
+    const r = settleFromPrices({
+      ...base,
+      companyAStartPrice: 171.17, companyAEndPrice: 178.25,
+      companyBStartPrice: 368.75, companyBEndPrice: 384.01,
+    });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.companyAPerf).toBe(4.14);
+    expect(r.companyBPerf).toBe(4.14);
+    expect(r.deadHeat).toBe(false);
+    expect(r.winner).toBe("B");
   });
 
   it("refuses to settle on an implausible move (a wrong price)", () => {

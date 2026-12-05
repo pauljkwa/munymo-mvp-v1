@@ -288,6 +288,7 @@ export default function PracticeGame() {
     gameDate: string;
     companyAPerf: string | null;
     companyBPerf: string | null;
+    closeCallNote?: string | null;
   }>(null);
   const questionShownAt = useRef<number | null>(null);
 
@@ -881,6 +882,12 @@ export default function PracticeGame() {
                   {game.companyATicker} {result.companyAPerf}% · {game.companyBTicker}{" "}
                   {result.companyBPerf}% · {result.gameDate}
                 </p>
+                {result.closeCallNote && (
+                  <p className="text-xs mb-6 text-left" style={{ color: "var(--color-muted)" }}>
+                    <span className="font-semibold">How this one was settled. </span>
+                    {result.closeCallNote}
+                  </p>
+                )}
               </>
             ) : (
               <p className="text-sm mb-6" style={{ color: "var(--color-muted)" }}>

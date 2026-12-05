@@ -1,5 +1,7 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { lessonPath } from "@shared/slugs";
+import { SettlementNote } from "@/components/SettlementNote";
+import { isDeadHeat, pickIsCorrect } from "@shared/settlement";
 import { displayCompanyName } from "@shared/companyName";
 import MoByline from "@/components/MoByline";
 import { SignInButton, SignUpButton } from "@clerk/clerk-react";
@@ -1410,15 +1412,18 @@ export default function DailyGame() {
                         Result
                       </p>
                       <p className="font-semibold" style={{ color: "var(--color-foreground)" }}>
-                        {game.winner === "A" ? game.companyAName : game.companyBName} outperformed
+                        {isDeadHeat(game)
+                          ? "Dead heat: no winner, every pick counts"
+                          : `${game.winner === "A" ? game.companyAName : game.companyBName} outperformed`}
                       </p>
                       {myPick?.finalSelection && (
-                        <p className="text-sm mt-0.5" style={{ color: myPick.finalSelection === game.winner ? "var(--color-success)" : "var(--color-error)" }}>
-                          {myPick.finalSelection === game.winner ? "✓ Your prediction was correct" : "✗ Your prediction was incorrect"}
+                        <p className="text-sm mt-0.5" style={{ color: pickIsCorrect(game, myPick.finalSelection) ? "var(--color-success)" : "var(--color-error)" }}>
+                          {pickIsCorrect(game, myPick.finalSelection) ? "✓ Your prediction was correct" : "✗ Your prediction was incorrect"}
                         </p>
                       )}
                     </div>
                   </div>
+                  <SettlementNote game={game} className="mb-4" />
                   {(perfA != null || perfB != null) && (
                     <div className="grid grid-cols-2 gap-2">
                       {(["A", "B"] as const).map((side) => {
@@ -1573,11 +1578,12 @@ export default function DailyGame() {
                     );
                   })}
                 </div>
-                {winnerTicker && (
+                {winnerTicker && !isDeadHeat(previousGame) && (
                   <p className="text-xs mt-2 text-center" style={{ color: "var(--color-muted)" }}>
                     <span style={{ color: "var(--color-brand)", fontWeight: 600 }}>{winnerTicker}</span> outperformed
                   </p>
                 )}
+                <SettlementNote game={previousGame} className="mt-2" />
               </div>
             </a>
           );
@@ -1799,7 +1805,7 @@ function LastGuestPickCard({ pick }: { pick: GuestPick }) {
   const { data: game } = trpc.games.getById.useQuery({ id: pick.gameId });
   if (!game || game.status !== "result_published" || !game.winner || !pick.final) return null;
   const pickName = pick.final === "A" ? game.companyAName : game.companyBName;
-  const right = pick.final === game.winner;
+  const right = pickIsCorrect(game, pick.final);
   return (
     <div
       className="card-glass p-5 mb-6 animate-fade-up"

@@ -129,6 +129,7 @@ import { vendorCostInputSchema } from "@shared/vendorCostSchema";
 import { etDateString, nextCronOccurrences, summarizePipeline, summarizePlayers } from "@shared/ownerDashboard";
 import { pingIndexNow } from "./_core/indexNow";
 import { archivePath } from "@shared/slugs";
+import { closeCallText, isDeadHeat } from "@shared/settlement";
 import {
   MARKET_CODES,
   MAX_MARKET_PICKS,
@@ -664,6 +665,8 @@ const practiceRouter = router({
 
       const question = await getValidationQuestion(input.gameId);
       const isV2 = !!(game.highlightedMetrics && game.highlightedMetrics.length > 0);
+      // A dead heat credits every pick, in practice as in the live game.
+      const practiceWinner = isDeadHeat(game) ? pick.finalSelection : game.winner;
       const dayKind =
         game.dayKind ??
         (game.companyAPerf != null && game.companyBPerf != null
@@ -687,7 +690,7 @@ const practiceRouter = router({
         const rows = (research?.metricsSnapshot ?? research?.researchMetrics ?? []) as MetricRow[];
         const s2 = scorePracticeV2({
           finalSelection: pick.finalSelection,
-          winner: game.winner,
+          winner: practiceWinner,
           reasonMetric: pick.reasonMetric,
           reasonSide: pick.reasonSide,
           confidence: pick.confidence,
@@ -701,7 +704,7 @@ const practiceRouter = router({
       } else {
         const scored = calculateScore(
           pick.finalSelection,
-          game.winner,
+          practiceWinner,
           input.answer,
           question?.correctAnswer ?? "",
           input.answerTimeMs ?? null
@@ -737,6 +740,7 @@ const practiceRouter = router({
         correctAnswer: question?.correctAnswer ?? null,
         companyAPerf: game.companyAPerf,
         companyBPerf: game.companyBPerf,
+        closeCallNote: closeCallText(game),
         gameDate: game.gameDate,
       };
     }),
@@ -1101,6 +1105,10 @@ async function closeAndScoreGame(
   scoredPicks: Array<{ userId: number; predictionScore: number; validationScore: number; reasonScore?: number; confidenceScore?: number; totalScore: number }>;
   winner: "A" | "B";
   settlementWarnings: string[];
+  /** Exact dead heat: every pick was scored as correct. */
+  deadHeat: boolean;
+  /** Player-facing sentence for a result whose two percentages display the same; null on ordinary days. */
+  closeCallNote: string | null;
 }> {
   const game = await getGameById(gameId);
   if (!game) throw new TRPCError({ code: "NOT_FOUND", message: "Game not found" });
@@ -1132,6 +1140,10 @@ async function closeAndScoreGame(
   }
   for (const w of settlement.warnings) console.warn(`[settlement] game ${gameId}: ${w}`);
   const winner = settlement.winner;
+  // Dead heat (exactly equal moves): no winner, so each pick is scored against
+  // itself and counts as correct. See shared/settlement.ts.
+  const deadHeat = settlement.deadHeat;
+  const winnerFor = (selection: "A" | "B"): "A" | "B" => (deadHeat ? selection : winner);
   const companyAPerf = settlement.companyAPerf;
   const companyBPerf = settlement.companyBPerf;
 
@@ -1196,7 +1208,7 @@ async function closeAndScoreGame(
       }
       ({ predictionScore, validationScore, reasonScore, confidenceScore } = calculateScoreV2({
         finalSelection: pick.finalSelection,
-        winner,
+        winner: winnerFor(pick.finalSelection),
         reasonMetric: pick.reasonMetric,
         reasonSide: pick.reasonSide,
         objectiveSide,
@@ -1207,7 +1219,7 @@ async function closeAndScoreGame(
     } else {
       ({ predictionScore, validationScore } = calculateScore(
         pick.finalSelection,
-        winner,
+        winnerFor(pick.finalSelection),
         pick.validationAnswer,
         question?.correctAnswer ?? "",
         pick.validationAnswerTimeMs
@@ -1226,7 +1238,7 @@ async function closeAndScoreGame(
     // 5. Update leaderboard and streaks
     await upsertLeaderboardStat(pick.userId);
     if (!alreadyScored) {
-      await updateStreakForPlayer(pick.userId, game.gameDate, pick.finalSelection === winner);
+      await updateStreakForPlayer(pick.userId, game.gameDate, deadHeat || pick.finalSelection === winner);
     }
   }
 
@@ -1259,7 +1271,15 @@ async function closeAndScoreGame(
     .then((g) => g && pingIndexNow([`https://munymo.com${archivePath(g)}`]))
     .catch(() => {});
 
-  return { scoredPicks, winner, settlementWarnings: settlement.warnings };
+  const closeCallNote = closeCallText({
+    companyATicker: game.companyATicker,
+    companyBTicker: game.companyBTicker,
+    companyAStartPrice: opts.companyAStartPrice,
+    companyAEndPrice: opts.companyAEndPrice,
+    companyBStartPrice: opts.companyBStartPrice,
+    companyBEndPrice: opts.companyBEndPrice,
+  });
+  return { scoredPicks, winner, settlementWarnings: settlement.warnings, deadHeat, closeCallNote };
 }
 
 // ─── Admin Router ─────────────────────────────────────────────────────────────
@@ -1801,7 +1821,7 @@ const adminRouter = router({
       const game = await getGameById(input.gameId);
       if (!game) throw new TRPCError({ code: "NOT_FOUND" });
 
-      const { scoredPicks, winner: settledWinner } = await closeAndScoreGame(input.gameId, {
+      const { scoredPicks, winner: settledWinner, closeCallNote } = await closeAndScoreGame(input.gameId, {
         winner: input.winner,
         companyAPerf: input.companyAPerf,
         companyBPerf: input.companyBPerf,
@@ -1846,6 +1866,7 @@ const adminRouter = router({
             confidenceScore: scored.confidenceScore,
             totalScore: scored.totalScore,
             resultCommentary: input.resultCommentary,
+            closeCallNote,
             gameDate: game.gameDate,
           });
           const result = await import("./email").then((m) =>
@@ -1990,6 +2011,7 @@ const adminRouter = router({
       // ── 1. Close today's game (skipped if no closeGameId — Game 1 / first game) ──
       let game: Awaited<ReturnType<typeof getGameById>> | null = null;
       let winner: "A" | "B" | undefined;
+      let closeCallNote: string | null = null;
       const scoredPicks: Array<{ userId: number; predictionScore: number; validationScore: number; reasonScore?: number; confidenceScore?: number; totalScore: number }> = [];
 
       if (input.closeGameId) {
@@ -2015,6 +2037,7 @@ const adminRouter = router({
         // The settled winner is what was scored and stored; everything below
         // (audit log, result emails, push) must describe that, not the input.
         winner = closed.winner;
+        closeCallNote = closed.closeCallNote;
         scoredPicks.push(...closed.scoredPicks);
       }
 
@@ -2283,6 +2306,7 @@ const adminRouter = router({
                 confidenceScore: scored.confidenceScore,
                 totalScore: scored.totalScore,
                 resultCommentary: input.resultSummary ?? "",
+                closeCallNote,
                 gameDate: game.gameDate,
                 resultMagicLink,
                 magicLink: playMagicLink,

@@ -42,6 +42,8 @@ export type ResultPublishedData = {
   confidenceScore?: number;
   totalScore: number;
   resultCommentary?: string | null;
+  /** Shown only when both companies display the same percentage (shared/settlement.ts closeCallText). */
+  closeCallNote?: string | null;
   gameDate: string;
   /** Token for "See Full Result" CTA → /game/:id/result */
   resultMagicLink?: string | null;
@@ -241,13 +243,22 @@ export function buildResultPublishedEmail(data: ResultPublishedData): { subject:
   const resultUrl = data.resultMagicLink ?? `${BASE_URL}/game`;
   const playUrl   = data.magicLink        ?? `${BASE_URL}/game`;
 
-  const subject = `Munymo result: ${winnerTicker} wins — your score is ${data.totalScore}`;
+  const subject = data.closeCallNote?.startsWith("Dead heat")
+    ? `Munymo result: a dead heat — your score is ${data.totalScore}`
+    : `Munymo result: ${winnerTicker} wins — your score is ${data.totalScore}`;
 
   const commentaryBlock = data.resultCommentary
     ? `${divider}
        <p style="margin:0 0 8px 0;">${label("Commentary")}</p>
        <p style="margin:0 0 20px 0;font-size:14px;color:${TEXT_MUTED};line-height:1.6;">${data.resultCommentary}</p>`
     : "";
+
+  const closeCallBlock = data.closeCallNote
+    ? `<p style="margin:0 0 24px 0;padding:12px 14px;font-size:13px;color:${TEXT_MUTED};line-height:1.6;background-color:${BG_SUBTLE};border:1px solid ${BORDER};border-radius:8px;">
+         <strong style="color:${TEXT_MAIN};">How this one was settled.</strong> ${data.closeCallNote}
+       </p>`
+    : "";
+  const isDeadHeatNote = !!data.closeCallNote && data.closeCallNote.startsWith("Dead heat");
 
   const scoreCell = (title: string, score: number, max: number, width: string, last = false, colour: string = DEEP_GREEN) => `
         <td style="padding:20px 8px;text-align:center;${last ? "" : `border-right:1px solid ${BORDER};`}" width="${width}">
@@ -287,10 +298,14 @@ export function buildResultPublishedEmail(data: ResultPublishedData): { subject:
       ${data.gameDate} result is in
     </h1>
     <p style="margin:0 0 28px 0;font-size:15px;color:${TEXT_MUTED};">
-      <strong style="color:${BRAND_GREEN};">${winnerTicker}</strong> (${winnerName}) outperformed today.
+      ${isDeadHeatNote
+        ? `<strong style="color:${BRAND_GREEN};">A dead heat.</strong> Both companies moved by exactly the same amount.`
+        : `<strong style="color:${BRAND_GREEN};">${winnerTicker}</strong> (${winnerName}) outperformed today.`}
     </p>
 
     ${scoreCardHtml}
+
+    ${closeCallBlock}
 
     ${commentaryBlock}
     ${divider}
