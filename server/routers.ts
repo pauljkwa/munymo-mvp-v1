@@ -129,7 +129,7 @@ import { vendorCostInputSchema } from "@shared/vendorCostSchema";
 import { etDateString, nextCronOccurrences, summarizePipeline, summarizePlayers } from "@shared/ownerDashboard";
 import { pingIndexNow } from "./_core/indexNow";
 import { archivePath } from "@shared/slugs";
-import { closeCallText, isDeadHeat } from "@shared/settlement";
+import { closeCallText, isDeadHeat, marginText } from "@shared/settlement";
 import {
   MARKET_CODES,
   MAX_MARKET_PICKS,
@@ -741,6 +741,7 @@ const practiceRouter = router({
         companyAPerf: game.companyAPerf,
         companyBPerf: game.companyBPerf,
         closeCallNote: closeCallText(game),
+        marginText: marginText(game),
         gameDate: game.gameDate,
       };
     }),

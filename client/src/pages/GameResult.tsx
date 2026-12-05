@@ -1,7 +1,7 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { lessonPath } from "@shared/slugs";
 import { SettlementNote } from "@/components/SettlementNote";
-import { isDeadHeat, pickIsCorrect } from "@shared/settlement";
+import { isDeadHeat, marginText, pickIsCorrect } from "@shared/settlement";
 import MoByline from "@/components/MoByline";
 import MoFourMetricsCard from "@/components/MoFourMetricsCard";
 import PerfectScoreConfetti from "@/components/PerfectScoreConfetti";
@@ -236,9 +236,11 @@ export default function GameResult() {
                   );
                 })}
               </div>
-              {margin != null && (
+              {/* marginText, not margin.toFixed(2): two moves that display the
+                  same would otherwise read "0.00%". Hidden in a dead heat. */}
+              {margin != null && marginText(game) != null && (
                 <p className="text-xs text-center" style={{ color: "var(--color-muted)" }}>
-                  Winning margin: <span className="font-semibold" style={{ color: "var(--color-foreground)" }}>{margin.toFixed(2)}%</span>
+                  Winning margin: <span className="font-semibold" style={{ color: "var(--color-foreground)" }}>{marginText(game)}%</span>
                 </p>
               )}
               {/* Only when both figures above read the same: say who moved more, and by how much. */}
@@ -591,7 +593,9 @@ export default function GameResult() {
               style={{ background: "var(--color-gold-muted)", color: "var(--color-gold)", border: "1px solid var(--color-gold)" }}
             >
               {dayKind === "coin_toss"
-                ? `Coin toss · ${(marginPts ?? DAY_KIND_COIN_TOSS_MARGIN_PCT_POINTS).toFixed(2)} pts apart`
+                ? deadHeat
+                  ? "Coin toss · dead heat"
+                  : `Coin toss · ${marginText(game) ?? (marginPts ?? DAY_KIND_COIN_TOSS_MARGIN_PCT_POINTS).toFixed(2)} pts apart`
                 : dayKind === "clear"
                 ? "Clear"
                 : "Decisive"}

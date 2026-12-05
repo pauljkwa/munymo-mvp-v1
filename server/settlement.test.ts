@@ -4,6 +4,7 @@ import {
   compareExactMoves,
   describeCloseCall,
   isDeadHeat,
+  marginText,
   pickIsCorrect,
 } from "@shared/settlement";
 
@@ -89,6 +90,15 @@ describe("exact settlement (shared/settlement.ts)", () => {
     // legacy game with no prices stored
     expect(pickIsCorrect({ winner: "A" }, "A")).toBe(true);
     expect(pickIsCorrect({ winner: "A" }, "B")).toBe(false);
+  });
+
+  it("never prints a 0.00 margin: a close call gets the decimals it needs, a dead heat gets none", () => {
+    expect(marginText({ ...FTNT_NET, companyAPerf: "4.140", companyBPerf: "4.140" })).toBe("0.002");
+    expect(marginText({ ...DEAD_HEAT, companyAPerf: "1.000", companyBPerf: "1.000" })).toBeNull();
+    expect(marginText({ ...ORDINARY, companyAPerf: "3.810", companyBPerf: "5.780" })).toBe("1.97");
+    // legacy game: percentages but no prices
+    expect(marginText({ companyAPerf: "-0.780", companyBPerf: "-2.190" })).toBe("1.41");
+    expect(marginText({})).toBeNull();
   });
 
   it("handles falling prices: the smaller fall wins", () => {

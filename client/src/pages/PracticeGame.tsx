@@ -283,6 +283,7 @@ export default function PracticeGame() {
     totalScore?: number;
     dayKind?: "coin_toss" | "clear" | "decisive" | null;
     margin?: number | null;
+    marginText?: string | null;
     winner: "A" | "B";
     correctAnswer: string | null;
     gameDate: string;
@@ -807,7 +808,7 @@ export default function PracticeGame() {
                       style={{ background: "oklch(0.85 0.12 80 / 0.7)", color: "oklch(0.35 0.08 70)" }}
                     >
                       {result.dayKind === "coin_toss"
-                        ? `Coin toss${result.margin != null ? ` · ${Number(result.margin).toFixed(2)} pts apart` : ""}`
+                        ? `Coin toss${result.marginText != null ? ` · ${result.marginText} pts apart` : result.margin != null && !result.closeCallNote ? ` · ${Number(result.margin).toFixed(2)} pts apart` : ""}`
                         : result.dayKind === "clear"
                           ? "Clear"
                           : "Decisive"}
