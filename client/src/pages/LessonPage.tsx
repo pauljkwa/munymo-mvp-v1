@@ -7,6 +7,7 @@ import { ALL_LEVELS } from "@/content/lessons";
 import { Link, useParams } from "wouter";
 import { useEffect, useState } from "react";
 import { lessonIdFromSegment, lessonPath } from "@shared/slugs";
+import { lessonDescription } from "@shared/lessonMeta";
 import {
   ArrowLeft,
   ArrowRight,
@@ -47,7 +48,7 @@ function LessonView({ lessonId }: { lessonId: string }) {
     lesson
       ? {
           title: `${lesson.title} — Learn the Stock Market | Munymo`,
-          description: `A short Munymo lesson: ${lesson.title}. Learn stock market basics and analysis skills alongside the free daily stock market game.`,
+          description: lessonDescription(lesson.body),
         }
       : undefined
   );

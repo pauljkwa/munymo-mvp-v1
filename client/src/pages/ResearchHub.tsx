@@ -24,8 +24,8 @@ export default function ResearchHub() {
             </h1>
           </div>
           <p className="text-sm" style={{ color: "var(--color-muted)" }}>
-            Completed games with original research snapshots, results, and community statistics.
-            A permanent archive for ongoing learning.
+            Every past Munymo matchup in one place: two real companies, the research brief, which
+            stock won, and why. Read any game, then try today's.
           </p>
         </div>
 

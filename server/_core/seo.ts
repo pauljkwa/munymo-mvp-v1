@@ -21,6 +21,7 @@ import type { Express, Request, Response } from "express";
 // directly — unlike client components. If a lesson file ever imports runtime
 // client code, the server build breaks: split the data into shared/ instead.
 import { ALL_LEVELS } from "../../client/src/content/lessons";
+import { lessonDescription } from "@shared/lessonMeta";
 import { archivePath, archiveSlug, archiveSlugDate, lessonIdFromSegment, lessonPath } from "@shared/slugs";
 import { hasShareParams, parseShareParams, shareQuery } from "@shared/shareParams";
 
@@ -207,6 +208,10 @@ const defaults = (over: Partial<PageMeta> = {}): PageMeta => ({
   ...over,
 });
 
+// Keep in step with the intro paragraph in client/src/pages/ResearchHub.tsx.
+const RESEARCH_HUB_INTRO =
+  "Every past Munymo matchup in one place: two real companies, the research brief, which stock won, and why. Read any game, then try today's.";
+
 const ALL_LESSONS = ALL_LEVELS.flatMap((level) => level.lessons);
 
 /**
@@ -248,7 +253,7 @@ export async function resolvePageMeta(rawPath: string): Promise<PageMeta> {
       if (!lesson) return defaults({ status: 404, noindex: true });
       return defaults({
         title: `${lesson.title} — Learn the Stock Market | Munymo`,
-        description: `A short Munymo lesson: ${lesson.title}. Learn stock market basics and analysis skills alongside the free daily stock market game.`,
+        description: lessonDescription(lesson.body),
         canonical: `${BASE_URL}${lessonPath(lesson.id)}`,
       });
     }
@@ -547,6 +552,7 @@ export async function buildCrawlContent(path: string): Promise<string> {
       const games = await getPublishedGames();
       if (!games.length) return "";
       return (
+        `<p>${htmlEscape(RESEARCH_HUB_INTRO)}</p>` +
         `<nav aria-label="Matchup archive"><h2>Matchup archive</h2><ul>` +
         linkList(games.slice(0, MAX_ARCHIVE_LINKS).map(gameLink)) +
         `</ul></nav>`

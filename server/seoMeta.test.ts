@@ -384,3 +384,25 @@ describe("robots.txt — Google must be able to render pages", () => {
     expect(robots).toMatch(/^Allow: \/api\/trpc\/$/m);
   });
 });
+
+describe("lesson + archive hub search snippets", () => {
+  it("gives every lesson its own description from its opening, 110-160 chars", async () => {
+    const { lessonDescription } = await import("@shared/lessonMeta");
+    const { ALL_LEVELS } = await import("../client/src/content/lessons");
+    const descs = ALL_LEVELS.flatMap((l) => l.lessons).map((l) => lessonDescription(l.body));
+    expect(new Set(descs).size).toBe(descs.length);
+    for (const d of descs) {
+      expect(d.length).toBeGreaterThanOrEqual(110);
+      expect(d.length).toBeLessThanOrEqual(160);
+    }
+  });
+
+  it("whole sentences when they fit, word-boundary cut with an ellipsis otherwise", async () => {
+    const { lessonDescription } = await import("@shared/lessonMeta");
+    expect(lessonDescription("Short one. " + "x ".repeat(10))).toMatch(/^Short one\./);
+    const long = "word ".repeat(60);
+    const d = lessonDescription(long);
+    expect(d.endsWith("…")).toBe(true);
+    expect(d.length).toBeLessThanOrEqual(160);
+  });
+});
