@@ -253,3 +253,83 @@ export function summarizePlayers(input: {
 
   return out;
 }
+
+// ─── Channel links (beta recruitment) ─────────────────────────────────────────
+
+/** referral_codes.batchId marking a row as a recruitment channel link. */
+export const CHANNEL_BATCH_ID = "channel";
+export const CHANNEL_LABEL_MIN = 2;
+export const CHANNEL_LABEL_MAX = 60;
+
+/** Trimmed label, or null when it is outside the allowed length. */
+export function normalizeChannelLabel(raw: string): string | null {
+  const label = raw.trim();
+  return label.length >= CHANNEL_LABEL_MIN && label.length <= CHANNEL_LABEL_MAX ? label : null;
+}
+
+export type ChannelRow = { id: number; code: string; label: string | null; createdAt: DateLike; totalScans: number };
+/** One signup attributed to a channel code. */
+export type ChannelSignup = { codeId: number; userId: number };
+/** One row per (user, game) pick: the newest pick time on that game. */
+export type ChannelPick = { userId: number; gameId: number; createdAt: DateLike };
+
+export type ChannelSummary = {
+  code: string;
+  label: string;
+  createdAt: DateLike;
+  clicks: number;
+  signups: number;
+  played: number;
+  cameBack: number;
+  threePlus: number;
+  activeLast7d: number;
+};
+
+/**
+ * Per-channel funnel: clicks, accounts, played (any pick), came back (picks on
+ * 2+ distinct games), 3+ games, active in the last 7 days. Rows come back in
+ * the order given. Tester bots are dropped from signups and picks.
+ */
+export function summarizeChannels(input: {
+  channels: ChannelRow[];
+  signups: ChannelSignup[];
+  picks: ChannelPick[];
+  now?: Date;
+}): ChannelSummary[] {
+  const d7 = (input.now ?? new Date()).getTime() - 7 * DAY_MS;
+
+  const games = new Map<number, Set<number>>();
+  const lastPick = new Map<number, number>();
+  for (const p of input.picks) {
+    if (BOT_IDS.has(p.userId)) continue;
+    const set = games.get(p.userId) ?? new Set<number>();
+    set.add(p.gameId);
+    games.set(p.userId, set);
+    lastPick.set(p.userId, Math.max(lastPick.get(p.userId) ?? 0, toDate(p.createdAt).getTime()));
+  }
+
+  return input.channels.map((c) => {
+    const users = new Set(
+      input.signups.filter((s) => s.codeId === c.id && !BOT_IDS.has(s.userId)).map((s) => s.userId),
+    );
+    const out: ChannelSummary = {
+      code: c.code,
+      label: c.label ?? c.code,
+      createdAt: c.createdAt,
+      clicks: c.totalScans,
+      signups: users.size,
+      played: 0,
+      cameBack: 0,
+      threePlus: 0,
+      activeLast7d: 0,
+    };
+    for (const id of Array.from(users)) {
+      const n = games.get(id)?.size ?? 0;
+      if (n >= 1) out.played++;
+      if (n >= 2) out.cameBack++;
+      if (n >= 3) out.threePlus++;
+      if ((lastPick.get(id) ?? 0) >= d7 && n >= 1) out.activeLast7d++;
+    }
+    return out;
+  });
+}

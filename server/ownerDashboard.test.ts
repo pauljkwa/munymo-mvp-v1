@@ -10,6 +10,9 @@ import {
   etDateString,
   etWallToUtc,
   nextCronOccurrences,
+  CHANNEL_BATCH_ID,
+  normalizeChannelLabel,
+  summarizeChannels,
   summarizePipeline,
   summarizePlayers,
   type OwnerPlayerRow,
@@ -257,5 +260,95 @@ describe("summarizePlayers", () => {
     expect(t.total).toBe(0);
     expect(t.topStreaks).toEqual([]);
     expect(t.churned).toBe(0);
+  });
+});
+
+// ─── summarizeChannels ────────────────────────────────────────────────────────
+
+describe("summarizeChannels", () => {
+  const bot = TESTER_BOT_IDS[0];
+  const ch = (id: number, code: string, label: string | null, totalScans = 0) => ({ id, code, label, createdAt: day(3), totalScans });
+
+  it("returns zeros for a channel with no signups", () => {
+    const [s] = summarizeChannels({ channels: [ch(1, "AAAAAAAA", "Reddit", 7)], signups: [], picks: [], now: NOW });
+    expect(s).toMatchObject({ label: "Reddit", clicks: 7, signups: 0, played: 0, cameBack: 0, threePlus: 0, activeLast7d: 0 });
+  });
+
+  it("counts distinct games per user: 1, 2 and 3", () => {
+    const [s] = summarizeChannels({
+      channels: [ch(1, "AAAAAAAA", "Reddit")],
+      signups: [10, 11, 12, 13].map((userId) => ({ codeId: 1, userId })),
+      picks: [
+        { userId: 10, gameId: 1, createdAt: day(30) },
+        { userId: 11, gameId: 1, createdAt: day(30) },
+        { userId: 11, gameId: 2, createdAt: day(30) },
+        { userId: 12, gameId: 1, createdAt: day(30) },
+        { userId: 12, gameId: 2, createdAt: day(30) },
+        { userId: 12, gameId: 3, createdAt: day(30) },
+        // user 13 signed up but never picked
+      ],
+      now: NOW,
+    });
+    expect(s.signups).toBe(4);
+    expect(s.played).toBe(3);
+    expect(s.cameBack).toBe(2);
+    expect(s.threePlus).toBe(1);
+  });
+
+  it("counts several picks on the same game once", () => {
+    const [s] = summarizeChannels({
+      channels: [ch(1, "AAAAAAAA", "Reddit")],
+      signups: [{ codeId: 1, userId: 10 }],
+      picks: [
+        { userId: 10, gameId: 1, createdAt: day(5) },
+        { userId: 10, gameId: 1, createdAt: day(4) },
+      ],
+      now: NOW,
+    });
+    expect(s.played).toBe(1);
+    expect(s.cameBack).toBe(0);
+  });
+
+  it("treats exactly 7 days ago as active and just over as not", () => {
+    const at = (ms: number) => new Date(NOW.getTime() - ms);
+    const week = 7 * 24 * 60 * 60 * 1000;
+    const [s] = summarizeChannels({
+      channels: [ch(1, "AAAAAAAA", "Reddit")],
+      signups: [{ codeId: 1, userId: 10 }, { codeId: 1, userId: 11 }],
+      picks: [
+        { userId: 10, gameId: 1, createdAt: at(week) },
+        { userId: 11, gameId: 1, createdAt: at(week + 1) },
+      ],
+      now: NOW,
+    });
+    expect(s.activeLast7d).toBe(1);
+  });
+
+  it("keeps channels separate, keeps input order, and drops tester bots", () => {
+    const out = summarizeChannels({
+      channels: [ch(2, "BBBBBBBB", "Dle Hunt", 4), ch(1, "AAAAAAAA", null)],
+      signups: [{ codeId: 2, userId: 10 }, { codeId: 1, userId: bot }],
+      picks: [
+        { userId: 10, gameId: 1, createdAt: day(1) },
+        { userId: bot, gameId: 1, createdAt: day(1) },
+      ],
+      now: NOW,
+    });
+    expect(out.map((c) => c.code)).toEqual(["BBBBBBBB", "AAAAAAAA"]);
+    expect(out[0]).toMatchObject({ signups: 1, played: 1, activeLast7d: 1 });
+    expect(out[1]).toMatchObject({ label: "AAAAAAAA", signups: 0, played: 0 });
+  });
+});
+
+describe("normalizeChannelLabel", () => {
+  it("trims and enforces 2 to 60 characters", () => {
+    expect(normalizeChannelLabel("  Reddit r/WebGames ")).toBe("Reddit r/WebGames");
+    expect(normalizeChannelLabel(" a ")).toBeNull();
+    expect(normalizeChannelLabel("")).toBeNull();
+    expect(normalizeChannelLabel("x".repeat(60))).toHaveLength(60);
+    expect(normalizeChannelLabel("x".repeat(61))).toBeNull();
+  });
+  it("uses the literal channel batch id", () => {
+    expect(CHANNEL_BATCH_ID).toBe("channel");
   });
 });

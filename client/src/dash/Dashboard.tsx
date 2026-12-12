@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { Loader2, Moon, RefreshCw, Sun } from "lucide-react";
+import { Check, Copy, Loader2, Moon, RefreshCw, Sun } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { inferRouterOutputs } from "@trpc/server";
 import { trpc } from "@/lib/trpc";
 import type { AppRouter } from "../../../server/routers";
-import { etDateString } from "@shared/ownerDashboard";
+import { CHANNEL_LABEL_MAX, etDateString, normalizeChannelLabel } from "@shared/ownerDashboard";
 import {
   RUN_KIND_LABELS,
   currentUtcMonth,
@@ -268,6 +268,190 @@ function PlayersSection({ d }: { d: DashboardData["players"] }) {
   );
 }
 
+type ChannelEntry = inferRouterOutputs<AppRouter>["owner"]["channels"]["list"][number];
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn-ghost px-2 py-1 text-xs inline-flex items-center gap-1 shrink-0"
+      style={{ color: "var(--color-brand)" }}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        } catch {
+          // Clipboard blocked: the link is still shown and can be selected by hand.
+        }
+      }}
+    >
+      {copied ? <Check size={12} /> : <Copy size={12} />}
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+function ChannelRow({ c }: { c: ChannelEntry }) {
+  const stats: Array<[string, number]> = [
+    ["Clicks", c.clicks],
+    ["Accounts", c.signups],
+    ["Played", c.played],
+    ["Came back", c.cameBack],
+    ["3+ games", c.threePlus],
+    ["Active 7d", c.activeLast7d],
+  ];
+  return (
+    <li className="py-3" style={{ borderBottom: "1px solid var(--color-border)" }}>
+      <div className="text-sm font-semibold break-words" style={{ color: "var(--color-foreground)" }}>{c.label}</div>
+      <div className="flex items-center gap-2 mt-0.5">
+        <span className="flex-1 min-w-0 truncate text-xs" style={{ color: "var(--color-muted)" }}>{c.url}</span>
+        <CopyButton text={c.url} />
+      </div>
+      <dl className="grid grid-cols-3 sm:grid-cols-6 gap-x-4 gap-y-2 mt-2 text-xs">
+        {stats.map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt style={{ color: "var(--color-muted)" }}>{label}</dt>
+            <dd className="font-display text-lg tabular-nums" style={{ color: "var(--color-foreground)" }}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </li>
+  );
+}
+
+function RecruitmentSection() {
+  const utils = trpc.useUtils();
+  const list = trpc.owner.channels.list.useQuery();
+  const [label, setLabel] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const create = trpc.owner.channels.create.useMutation({
+    onSuccess: async () => {
+      setLabel("");
+      setError(null);
+      await utils.owner.channels.list.invalidate();
+    },
+    onError: (e) => setError(e.message),
+  });
+
+  const submit = () => {
+    if (create.isPending) return;
+    if (!normalizeChannelLabel(label)) {
+      setError(`Name must be 2 to ${CHANNEL_LABEL_MAX} characters`);
+      return;
+    }
+    setError(null);
+    create.mutate({ label });
+  };
+
+  return (
+    <Section title="Beta recruitment">
+      <p className="text-sm mb-3" style={{ color: "var(--color-muted)" }}>
+        One link per place you post. Share the link; this table shows what each place brought in.
+      </p>
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <input
+          type="text"
+          value={label}
+          maxLength={CHANNEL_LABEL_MAX}
+          onChange={(e) => setLabel(e.target.value)}
+          placeholder="Where will you post it?"
+          aria-label="Link name"
+          className="flex-1 min-w-0 px-3 py-2 text-sm rounded-md"
+          style={{ background: "var(--color-surface)", border: "1px solid var(--color-border)", color: "var(--color-foreground)" }}
+        />
+        <button type="submit" disabled={create.isPending} className="btn-ghost px-3 py-2 text-sm shrink-0" style={{ color: "var(--color-brand)" }}>
+          {create.isPending ? "Creating" : "Create link"}
+        </button>
+      </form>
+      {error && <p className="text-xs mt-2" style={{ color: "var(--color-warning)" }}>{error}</p>}
+
+      <div className="mt-4">
+        {list.isError ? (
+          <p className="text-sm" style={{ color: "var(--color-warning)" }}>Could not load links: {list.error.message}</p>
+        ) : !list.data ? (
+          <Loader2 size={16} className="animate-spin" style={{ color: "var(--color-brand)" }} />
+        ) : list.data.length === 0 ? (
+          <p className="text-sm" style={{ color: "var(--color-muted)" }}>No links yet. Create one for each place you plan to post.</p>
+        ) : (
+          <ul className="flex flex-col" style={{ borderTop: "1px solid var(--color-border)" }}>
+            {list.data.map((c) => (
+              <ChannelRow key={c.code} c={c} />
+            ))}
+          </ul>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+type GuestFunnelData = inferRouterOutputs<AppRouter>["owner"]["guestFunnel"];
+
+function FunnelLines({ steps, total }: { steps: GuestFunnelData["steps"]; total: number }) {
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {steps.map((s) => (
+        <li key={s.step} className="flex items-center gap-2 text-sm">
+          <span className="w-8 text-right font-display tabular-nums shrink-0" style={{ color: "var(--color-foreground)" }}>
+            {s.visitors}
+          </span>
+          <span className="flex-1 min-w-0" style={{ color: s.visitors > 0 ? "var(--color-foreground)" : "var(--color-muted)" }}>
+            {s.label}
+          </span>
+          <span
+            aria-hidden
+            className="h-1.5 rounded-full shrink-0"
+            style={{
+              width: `${total > 0 ? Math.round((s.visitors / total) * 72) : 0}px`,
+              background: "var(--color-brand)",
+            }}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Signed-out visitors by step: how far people get without an account. */
+function GuestFunnelSection() {
+  const q = trpc.owner.guestFunnel.useQuery();
+  return (
+    <Section title="Visitors without an account, last 30 days">
+      {q.isError ? (
+        <p className="text-sm" style={{ color: "var(--color-warning)" }}>Could not load: {q.error.message}</p>
+      ) : !q.data ? (
+        <Loader2 size={16} className="animate-spin" style={{ color: "var(--color-brand)" }} />
+      ) : q.data.visitors === 0 ? (
+        <p className="text-sm" style={{ color: "var(--color-muted)" }}>
+          Nothing recorded yet. Each visitor is counted once per step, with no name or account attached.
+        </p>
+      ) : (
+        <>
+          <p className="text-sm mb-3" style={{ color: "var(--color-muted)" }}>
+            {q.data.visitors} {q.data.visitors === 1 ? "visitor" : "visitors"}, each counted once per step.
+          </p>
+          <FunnelLines steps={q.data.steps} total={q.data.visitors} />
+          {q.data.links.map((l) => (
+            <div key={l.refCode} className="mt-4 pt-3" style={{ borderTop: "1px solid var(--color-border)" }}>
+              <p className="text-sm font-semibold mb-2 break-words" style={{ color: "var(--color-foreground)" }}>
+                {l.label} <span className="font-normal" style={{ color: "var(--color-muted)" }}>· {l.visitors} {l.visitors === 1 ? "visitor" : "visitors"}</span>
+              </p>
+              <FunnelLines steps={l.steps.filter((s) => s.visitors > 0)} total={l.visitors} />
+            </div>
+          ))}
+        </>
+      )}
+    </Section>
+  );
+}
+
 function GrowthSection({ d }: { d: DashboardData["growth"] }) {
   const { survey, outbound } = d;
   return (
@@ -316,7 +500,7 @@ function GrowthSection({ d }: { d: DashboardData["growth"] }) {
 
       <div className="mt-5">
         <TileGrid>
-          <Tile label="Referral codes" value={d.referrals.codes} hint="active, personal and merch" />
+          <Tile label="Referral codes" value={d.referrals.codes} hint="active, personal and merch; not channel links" />
           <Tile label="Referral events" value={d.referrals.events30d} hint="scans and sign-ups, 30 days" />
           <Tile label="Lessons completed" value={d.lessonsCompleted30d} hint="30 days" />
           <Tile label="Practice picks" value={d.practicePicks30d} hint="30 days" />
@@ -437,6 +621,8 @@ export default function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             <MoneySection d={data.money} ledger={data.ledger} />
             <PipelineSection d={data.pipeline} runs={data.money.runs} />
             <PlayersSection d={data.players} />
+            <RecruitmentSection />
+            <GuestFunnelSection />
             <GrowthSection d={data.growth} />
             <PerGameDaySection rows={data.money.byGameDate} />
             <VendorLedger months={data.ledger} />

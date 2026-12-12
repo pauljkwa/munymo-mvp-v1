@@ -1,4 +1,6 @@
 import { useAuth } from "@/_core/hooks/useAuth";
+import { SignUpButton } from "@clerk/clerk-react";
+import { trackGuestStep } from "@/lib/funnel";
 import { trpc } from "@/lib/trpc";
 import { Link, useSearch } from "wouter";
 import PublicLayout from "@/components/PublicLayout";
@@ -34,27 +36,15 @@ export default function Practice() {
     enabled: isAuthenticated,
   });
 
-  if (!likelyAuthenticated) {
-    return (
-      <PublicLayout>
-        <div className="container py-16 max-w-lg mx-auto text-center">
-          <Dumbbell size={40} className="mx-auto mb-4" style={{ color: "var(--color-brand)" }} />
-          <h1 className="font-display text-2xl mb-3" style={{ color: "var(--color-foreground)" }}>
-            Practice with past matchups
-          </h1>
-          <p className="text-sm mb-6" style={{ color: "var(--color-muted)" }}>
-            Create a free account to play completed games from the archive — the full loop, start to
-            finish, without waiting for the market to close.
-          </p>
-          <Link href="/game" className="btn-gold text-sm px-6 py-3">
-            Get started <ArrowRight size={16} />
-          </Link>
-        </div>
-      </PublicLayout>
-    );
-  }
+  // Guest practice (2026-12-08): a signed-out visitor used to hit a wall here
+  // ("Create a free account to play"). Now a handful of past matchups are open
+  // to everyone, scored at once and stored nowhere.
+  const isGuest = !isAuthenticated && !likelyAuthenticated;
+  const guest = trpc.practice.guestAvailable.useQuery(undefined, { enabled: isGuest });
 
-  const games = data?.games ?? [];
+  const games = (isGuest ? guest.data?.games : data?.games) ?? [];
+  const listLoading = isGuest ? guest.isLoading : isLoading;
+
 
   return (
     <PublicLayout>
@@ -146,8 +136,25 @@ export default function Practice() {
           </div>
         )}
 
+        {isGuest && (
+          <div className="card-glass p-4 mb-6 animate-fade-up" style={{ borderColor: "var(--color-brand)" }}>
+            <p className="text-sm mb-3" style={{ color: "var(--color-foreground)" }}>
+              <strong>No account needed.</strong>{" "}
+              <span style={{ color: "var(--color-muted)" }}>
+                Pick a matchup below and play it through. A free account opens the whole archive, keeps your
+                scores and puts today's live game on the leaderboard.
+              </span>
+            </p>
+            <SignUpButton mode="modal" forceRedirectUrl={`${window.location.origin}/game`}>
+              <button className="btn-ghost text-sm px-4 py-2" onClick={() => trackGuestStep("signup_opened")}>
+                Create a free account <ArrowRight size={14} />
+              </button>
+            </SignUpButton>
+          </div>
+        )}
+
         {/* Available games */}
-        {isLoading ? (
+        {listLoading ? (
           <div className="flex justify-center py-16">
             <Loader2 size={28} className="animate-spin" style={{ color: "var(--color-brand)" }} />
           </div>
@@ -169,10 +176,12 @@ export default function Practice() {
           </div>
         ) : (
           <>
-            <p className="text-xs mb-3" style={{ color: "var(--color-subtle)" }}>
-              {games.length} available · {data?.practised ?? 0} of {data?.totalArchive ?? 0}{" "}
-              practised
-            </p>
+            {!isGuest && (
+              <p className="text-xs mb-3" style={{ color: "var(--color-subtle)" }}>
+                {games.length} available · {data?.practised ?? 0} of {data?.totalArchive ?? 0}{" "}
+                practised
+              </p>
+            )}
             <div className="card-glass overflow-hidden animate-fade-up delay-100">
               {games.map((g, i) => (
                 <Link

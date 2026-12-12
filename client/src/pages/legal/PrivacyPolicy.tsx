@@ -90,6 +90,13 @@ export default function PrivacyPolicy() {
           inviting member sees a total count, never who you are.
         </p>
         <p>
+          If you play without an account, your picks stay in your own browser and are not sent to
+          us. We do count which steps of the game a visitor reaches, so we can see where people
+          stop. That count uses a random identifier kept in your browser's storage. It is not
+          linked to your name, email address, IP address or any account, and if you arrived
+          through an invite link, only the invite code is recorded with it.
+        </p>
+        <p>
           We do not use advertising cookies, tracking pixels, or any third-party cookies for
           marketing purposes. Your browser's cookie settings will allow you to manage or delete
           cookies at any time, though doing so may affect your ability to stay signed in.

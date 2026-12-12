@@ -509,6 +509,39 @@ export const referralEvents = mysqlTable("referral_events", {
 export type ReferralEvent = typeof referralEvents.$inferSelect;
 export type InsertReferralEvent = typeof referralEvents.$inferInsert;
 
+// ─── Guest Funnel Events ────────────────────────────────────────────────────────
+
+/**
+ * Anonymous step counts for signed-out visitors (2026-12-08). Guest picks live
+ * only in the visitor's browser, so without this there is no way to tell
+ * whether someone who clicked an invite link played at all. One row per
+ * (visitor, step, game) at most, written by POST /api/guest-step.
+ *
+ * visitorId is a random id made in the visitor's browser. It is not tied to an
+ * account, an IP address or a device fingerprint, and no pick content is stored.
+ * step is free text validated against GUEST_FUNNEL_STEPS (shared/guestFunnel.ts)
+ * so a new step never needs a schema change.
+ */
+export const guestFunnelEvents = mysqlTable(
+  "guest_funnel_events",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    visitorId: varchar("visitorId", { length: 36 }).notNull(),
+    step: varchar("step", { length: 32 }).notNull(),
+    gameId: int("gameId"),
+    // Referral or channel code from the munymo_ref cookie, when present
+    refCode: varchar("refCode", { length: 16 }),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (table) => ({
+    createdAtIdx: index("guest_funnel_events_createdAt_idx").on(table.createdAt),
+    visitorIdx: index("guest_funnel_events_visitorId_idx").on(table.visitorId),
+  })
+);
+
+export type GuestFunnelEvent = typeof guestFunnelEvents.$inferSelect;
+export type InsertGuestFunnelEvent = typeof guestFunnelEvents.$inferInsert;
+
 // ─── Outbound Article Clicks ────────────────────────────────────────────────────
 
 /**

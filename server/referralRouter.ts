@@ -25,6 +25,7 @@ import { TRPCError } from "@trpc/server";
 import { eq, and, desc, sql, gte } from "drizzle-orm";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
+import { CHANNEL_BATCH_ID } from "@shared/ownerDashboard";
 import { referralCodes, referralEvents, users } from "../drizzle/schema";
 import {
   generateReferralCode,
@@ -73,6 +74,11 @@ export const referralRouter = router({
 
       if (referral.memberUserId !== null) {
         throw new TRPCError({ code: "FORBIDDEN", message: "This is a member's personal code and cannot be enrolled." });
+      }
+
+      // Recruitment channel links are ownerless on purpose and must stay that way
+      if (referral.batchId === CHANNEL_BATCH_ID) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "This code cannot be enrolled." });
       }
 
       // Already claimed by this user — idempotent success
@@ -353,7 +359,7 @@ export const referralRouter = router({
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
 
       const [referral] = await db
-        .select({ ownerId: referralCodes.ownerId })
+        .select({ ownerId: referralCodes.ownerId, batchId: referralCodes.batchId })
         .from(referralCodes)
         .where(eq(referralCodes.code, input.code.toUpperCase()))
         .limit(1);
@@ -373,7 +379,8 @@ export const referralRouter = router({
       }
 
       // Only reactivate to 'active' if it has an owner; otherwise back to 'unassigned'
-      const newStatus = referral.ownerId ? "active" : "unassigned";
+      // (channel links are ownerless by design and go straight back to 'active')
+      const newStatus = referral.ownerId || referral.batchId === CHANNEL_BATCH_ID ? "active" : "unassigned";
 
       await db
         .update(referralCodes)

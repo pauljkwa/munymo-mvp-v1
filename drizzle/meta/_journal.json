@@ -169,6 +169,13 @@
       "when": 1794376110714,
       "tag": "0023_stormy_shinko_yamashiro",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "5",
+      "when": 1796703112213,
+      "tag": "0024_curious_firedrake",
+      "breakpoints": true
     }
   ]
 }

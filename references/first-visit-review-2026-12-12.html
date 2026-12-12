@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Munymo first visit review</title>
+<meta name="claude:search" content="A design review of the first-time visitor experience of a daily stock prediction game on a phone. It lists prioritized usability fixes, compares what iPhone and Android users should be shown for home screen install, notifications and staying signed in, and shows phone mockups of a clearer first visit and sign-up. Long single page with tables and drawn phone screens.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,500;9..40,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one reading column of findings; mockups break out into wrapping rows of phone frames. */
+:root{
+  --bg:#f6f8f7; --surface:#ffffff; --ink:#14201a; --muted:#56635c; --line:#dde3df;
+  --brand:#0b4a2b; --brand-soft:#e6f0ea; --p1:#b3261e; --p2:#a15c00; --p3:#4a6a8a;
+  --display:"DM Sans",ui-sans-serif,system-ui,sans-serif; --body:"Plus Jakarta Sans",ui-sans-serif,system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#101613; --surface:#18201c; --ink:#e8efea; --muted:#9daaa2; --line:#2b3630;
+  --brand:#6fcf97; --brand-soft:#1c2b23; --p1:#ff8a80; --p2:#ffb95c; --p3:#9bbbe0; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#101613; --surface:#18201c; --ink:#e8efea; --muted:#9daaa2; --line:#2b3630;
+  --brand:#6fcf97; --brand-soft:#1c2b23; --p1:#ff8a80; --p2:#ffb95c; --p3:#9bbbe0; color-scheme:dark;}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--body)}
+main{max-width:1080px;margin:0 auto;padding:40px 20px 80px;display:flex;flex-direction:column;gap:44px}
+.col{max-width:720px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:34px} h2{font-size:24px;padding-top:8px;border-top:2px solid var(--brand)} h3{font-size:17px}
+p{margin:0} .lede{font-size:18px;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:16px}
+.note{background:var(--brand-soft);border-left:4px solid var(--brand);padding:12px 16px;border-radius:6px;font-size:15px}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14.5px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-family:var(--display);font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+tr:last-child td{border-bottom:0}
+.pill{display:inline-block;font:700 12px var(--display);padding:2px 8px;border-radius:99px;border:1.5px solid currentColor;white-space:nowrap}
+.p1{color:var(--p1)} .p2{color:var(--p2)} .p3{color:var(--p3)}
+.dim{color:var(--muted);font-size:13px;white-space:nowrap}
+ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.card h3 span{font:500 13px var(--body);color:var(--muted)}
+/* Phone mockups: always drawn in Munymo's light theme */
+.phones{display:flex;flex-wrap:wrap;gap:28px 24px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px;width:264px}
+figcaption{font-size:13.5px;color:var(--muted);line-height:1.45}
+figcaption b{color:var(--ink);font-family:var(--display);display:block;font-size:14.5px}
+.ph{width:264px;height:520px;border-radius:30px;border:7px solid #1b1f1d;background:#fbfcfc;color:#14201a;overflow:hidden;position:relative;display:flex;flex-direction:column;font:12.5px/1.4 "Plus Jakarta Sans",system-ui,sans-serif}
+.ph .bar{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #e3e8e5;font:700 15px "DM Sans",sans-serif;color:#0b4a2b}
+.ph .bar small{font:600 11px "Plus Jakarta Sans",sans-serif;color:#56635c}
+.ph .body{padding:12px 14px;display:flex;flex-direction:column;gap:9px;flex:1;min-height:0}
+.ph h4{margin:0;font:700 17px/1.2 "DM Sans",sans-serif}
+.ph .sm{font-size:11px;color:#56635c}
+.ph .btn{background:#0b4a2b;color:#fff;border-radius:9px;padding:10px;text-align:center;font-weight:700}
+.ph .btn.ghost{background:#fff;color:#0b4a2b;border:1.5px solid #0b4a2b}
+.ph .btn.g{background:#fff;color:#14201a;border:1.5px solid #cfd6d2}
+.ph .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ph .co{border:1.5px solid #cfd6d2;border-radius:11px;padding:14px 6px;text-align:center;font-weight:600;background:#fff}
+.ph .co i{display:block;font:700 11px ui-monospace,monospace;font-style:normal;color:#0b4a2b;background:#e6f0ea;border-radius:4px;width:max-content;margin:0 auto 5px;padding:1px 6px}
+.ph .co.on{border-color:#0b4a2b;box-shadow:0 0 0 1.5px #0b4a2b}
+.ph .strip{background:#e6f0ea;border-radius:8px;padding:7px 9px;font-size:11.5px;display:flex;justify-content:space-between;gap:6px}
+.ph .box{border:1px solid #dde3df;border-radius:10px;padding:10px;background:#fff;display:flex;flex-direction:column;gap:7px}
+.ph .hl{border-color:#0b4a2b;box-shadow:0 0 0 1px #0b4a2b}
+.ph .sticky{margin-top:auto;padding:10px 14px 14px;border-top:1px solid #e3e8e5;background:#fff}
+.ph .lines span{display:block;height:6px;border-radius:3px;background:#e3e8e5;margin-bottom:6px}
+.ph .lines span:last-child{width:60%}
+.ph .ok{color:#17803d;font-weight:700}
+.ph .sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:18px 18px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.25);padding:14px;display:flex;flex-direction:column;gap:8px}
+.ph .scrim{position:absolute;inset:0;background:rgba(10,20,15,.45)}
+.ph .n{display:inline-flex;width:18px;height:18px;border-radius:50%;background:#0b4a2b;color:#fff;font:700 10.5px "DM Sans",sans-serif;align-items:center;justify-content:center;flex:none;margin-right:7px}
+.ph .row{display:flex;align-items:flex-start}
+.ph .sys{background:#f1f3f2;border-radius:14px;padding:12px;text-align:center;font-size:11.5px;border:1px solid #d5dbd8}
+.ph .sys b{display:block;font-size:12.5px;margin-bottom:6px}
+.ph .sys .act{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px;color:#0a66d8;font-weight:700}
+.tag{font:700 11px var(--display);letter-spacing:.05em;text-transform:uppercase;color:var(--brand)}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style>
+</head>
+<body>
+<main>
+
+<header class="col" style="display:flex;flex-direction:column;gap:12px">
+  <span class="tag">Design review · 12 December 2026 · phone, 375 × 812</span>
+  <h1>Munymo first visit review</h1>
+  <p class="lede">A first-time visitor is asked to read, choose and commit several times before they understand the one thing Munymo wants from them: tap the company you think will do better. Most of the confusion comes from that, and from a result that is promised at a time and place the visitor can't picture.</p>
+  <p class="note"><b>What was looked at.</b> The live site, walked as a guest from the landing page to the sign-up form. The sign-up funnel overhaul of 8 December is built but not deployed, so the live site doesn't have it; where that work already fixes a finding, the table says so. Nothing after sign-up could be tested live (that needs a real account), so those findings come from reading the code.</p>
+</header>
+
+<section>
+  <h2>1. Critique: what gets in the way</h2>
+  <p class="col">P1 blocks or hides the next step. P2 slows people down or confuses them. P3 is polish.</p>
+  <div class="tw"><table>
+    <tr><th>Level</th><th>Where</th><th>Issue</th><th>Type</th><th>Fix</th></tr>
+    <tr><td><span class="pill p1">P1</span></td><td>Landing</td><td>Three asks compete on the first screen (the "Beta testers wanted · Join now" banner, "Start Playing", "See How It Works"), and today's matchup sits just below the screen. The page runs to 12 phone screens.</td><td class="dim">Hierarchy</td><td>Put the two companies on the first screen as the buttons. Tapping one is the gut pick and opens the game. Drop the beta banner for visitors who haven't played.</td></tr>
+    <tr><td><span class="pill p1">P1</span></td><td>Account ask</td><td>On the live site "Create a free account" is nearly two screens down, under the scoring summary and the calendar button.</td><td class="dim">Hierarchy</td><td>The 8 December build moves the button above the calendar reminder. It still sits under the page header and the "Your day" card; put the ask first on the final step.</td></tr>
+    <tr><td><span class="pill p1">P1</span></td><td>Sign-up form</td><td>Tapping "Create a free account" opens a form headed "Join the Munymo founding beta" with Google plus five fields: first name, last name, username, email, password. It is taller than the screen, and its fields are 34 px high.</td><td class="dim">Affordance</td><td>Google or email with a one-time code, nothing else. Title it "Create your free account". This is the Clerk dashboard step already on your list.</td></tr>
+    <tr><td><span class="pill p1">P1</span></td><td>The wait</td><td>On a Saturday the page says LIVE, counts down "Locks in 55:42:20", asks who will "outperform today", then says "come back after the close" (4pm New York). For a visitor in Australia the result is about two and a half days away, at a time they have to work out themselves.</td><td class="dim">Density</td><td>Name the game day ("Monday's matchup") and give the result as a day and time in the visitor's own time zone ("Result: Tuesday about 6 AM your time").</td></tr>
+    <tr><td><span class="pill p2">P2</span></td><td>Every game step</td><td>The title, two lock times, sector, step dots and both company cards take the top 500 px of every step, and each step change jumps back to the top. The step's own content starts below the screen.</td><td class="dim">Hierarchy</td><td>After the gut pick, shrink all of it to one line: "COP vs OXY · your gut: COP".</td></tr>
+    <tr><td><span class="pill p2">P2</span></td><td>Step dots</td><td>Five numbered dots with no labels. The landing page promises "Four steps".</td><td class="dim">Affordance</td><td>Say it in words: "Step 2 of 5 · Read the research". Use the same count on the landing page.</td></tr>
+    <tr><td><span class="pill p2">P2</span></td><td>Research</td><td>Six screens long with the only way forward at the very bottom. The fixed bar at the foot of the screen shows a countdown that doesn't matter for two days.</td><td class="dim">Affordance</td><td>Use the fixed bar for the next action ("Choose my reason"). Show the countdown only in the last hour.</td></tr>
+    <tr><td><span class="pill p2">P2</span></td><td>Final pick</td><td>Both company cards go back to unselected and the gut pick is not shown, so it looks as if the first pick was lost.</td><td class="dim">Affordance</td><td>Show "Your gut pick was COP" with two buttons: "Stay with COP" and "Switch to OXY".</td></tr>
+    <tr><td><span class="pill p2">P2</span></td><td>Reading check</td><td>An amber "IMPORTANT — READ BEFORE CONTINUING" screen stands in front of one untimed question, and "do not close this window" appears twice.</td><td class="dim">Density</td><td>Open the question directly with one calm line: "One question, one try, no timer."</td></tr>
+    <tr><td><span class="pill p2">P2</span></td><td>Guest finish</td><td>The "Your day" card tells a guest "Banked before the open: 40 of 40", then the card below says the pick only counts with an account. The guest-play spec says guests are not shown points.</td><td class="dim">Density</td><td>For guests, one line: "Create a free account to keep these 40 points." Decide whether the spec or the page is right.</td></tr>
+    <tr><td><span class="pill p2">P2</span></td><td>Guest finish</td><td>After the ask come a lesson question, three "More to play" cards and yesterday's result: nine things to tap on the screen that should have one.</td><td class="dim">Density</td><td>Keep the ask alone. Fold the rest under one "While you wait" row.</td></tr>
+    <tr><td><span class="pill p2">P2</span></td><td>Top bar</td><td>Text size (three 28 px buttons) and the dark-mode switch fill the header from the first second.</td><td class="dim">Hierarchy</td><td>Move both into the menu. 28 px is below the 44 px minimum for a finger on either platform.</td></tr>
+    <tr><td><span class="pill p3">P3</span></td><td>Landing</td><td>"eeny meeny…" sits directly above "Not a guessing game".</td><td class="dim">Hierarchy</td><td>Pick one. The second is the claim you want remembered.</td></tr>
+    <tr><td><span class="pill p3">P3</span></td><td>Naming</td><td>"Gut Pick" on the landing page, "Gut Selection" and "Final Selection" in the game.</td><td class="dim">Affordance</td><td>"Gut pick" and "Final pick" everywhere.</td></tr>
+    <tr><td><span class="pill p3">P3</span></td><td>Confidence</td><td>"Confident" is clipped at the screen edge, and "14 / 14" is only explained underneath.</td><td class="dim">Affordance</td><td>Stack the three choices, each with "+18 if right, +10 if wrong".</td></tr>
+    <tr><td><span class="pill p3">P3</span></td><td>Messages</td><td>The green confirmation message covers the header on each step change.</td><td class="dim">Density</td><td>Show it at the bottom, above the fixed bar.</td></tr>
+  </table></div>
+  <p class="col"><b>Biggest risk:</b> a visitor can finish the whole game and still not find, or not trust, the step that makes them a player, because the account button is off-screen and opens a five-field form with a different name on it.</p>
+</section>
+
+<section>
+  <h2>2. iPhone and Android: what each should be shown, and when</h2>
+  <p class="col">The two platforms differ on all three setup jobs, so one set of wording can't serve both. The table is the recommendation; the cards below it cover what exists today.</p>
+  <div class="tw"><table>
+    <tr><th>Job</th><th>iPhone</th><th>Android</th></tr>
+    <tr><td><b>Add to home screen</b></td><td>Required before notifications can work. No button can do it for them: they must use Safari's Share menu. Ask on the first result they come back for, or sooner only if they ask for notifications. Show two steps, not four.</td><td>Optional. Chrome lets the site offer a real one-tap "Install" button, which Munymo does not use yet. Offer it on the first result or second visit. Never show the iPhone steps.</td></tr>
+    <tr><td><b>Notifications</b></td><td>Only inside the home screen app. Ask on its first open, after sign-in, with one button that leads to Apple's own Allow box. Until then, email.</td><td>Works in the browser straight away. Offer one button right after the account is created, with a line of explanation before Chrome's Allow box appears.</td></tr>
+    <tr><td><b>Staying signed in</b></td><td>The home screen app keeps its own sign-in, separate from Safari, so they sign in a second time. Safari can also drop sign-ins for sites not visited for a while. Say both plainly and make the second sign-in two taps (Google or email code, no password).</td><td>Nothing to do. The installed app shares Chrome's sign-in. Say nothing.</td></tr>
+    <tr><td><b>Arriving from Facebook, Instagram or Reddit</b></td><td colspan="2">Links tapped inside those apps open in the app's own mini browser. Google sign-in is usually refused there, and neither platform can add to the home screen from it. Detect it, offer email-code sign-up only (so the pick is saved to the account), and afterwards say "Open munymo.com in Safari" or "in Chrome" for the rest.</td></tr>
+  </table></div>
+
+  <div class="two">
+    <div class="card">
+      <h3>The iPhone home screen sheet <span>· existing</span></h3>
+      <p><b>Keep:</b> the reason comes first, email is named as the fallback, the ••• route is listed first, and the second sign-in is admitted.</p>
+      <ul>
+        <li><b>It assumes Safari.</b> In Chrome on iPhone the Share button is in the address bar. In Facebook or Instagram's browser the option doesn't exist. The sheet needs three variants.</li>
+        <li><b>Four steps, two of them in another app.</b> Steps 3 and 4 happen after the sheet is gone. Show steps 1 and 2 only, and let the home screen app deliver the rest when it first opens.</li>
+        <li><b>The home screen app opens to the guest game.</b> A signed-out first open looks like starting again. It should open on "Welcome back, sign in to pick up your game".</li>
+        <li><b>The second sign-in is the likeliest place to lose people</b> while sign-up uses a password made minutes earlier. Google or an emailed code removes that.</li>
+        <li><b>Only one benefit is stated.</b> "Stays signed in" and "opens full screen like an app" are also true and cost nothing to say.</li>
+        <li><b>Email links open Safari, not the app.</b> Once notifications are on, the results email should say "open Munymo from your home screen".</li>
+        <li>Smaller: an iPad using its desktop setting isn't recognized as Apple and is told notifications aren't supported.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>The Android path <span>· existing</span></h3>
+      <p><b>Keep:</b> the notification card explains before Chrome's box appears, and a single "No thanks" is remembered.</p>
+      <ul>
+        <li><b>There is no install path.</b> Nothing in the site listens for Chrome's install offer, so Android players are never invited to add Munymo. This is the largest gap.</li>
+        <li><b>Blocked notifications get vague advice</b> ("go to your browser or device settings"). Give the taps: the icon left of the address, Permissions, Notifications, Allow.</li>
+        <li><b>The notification's small icon is the full-color logo.</b> Android turns that into a plain white square in the status bar. It needs a one-color cut-out version.</li>
+        <li><b>The install dialog will be the plain one.</b> Adding two phone screenshots to the app's settings file gets Chrome's richer install sheet with a preview.</li>
+        <li><b>Samsung Internet and Firefox</b> have no install button to trigger. They need one line: "Menu, then Add to Home screen".</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card col">
+    <h3>Both platforms <span>· to check on a real phone</span></h3>
+    <ul>
+      <li><b>Back.</b> The five game steps are one page, so Android's Back button and the iPhone edge swipe probably leave the game instead of going back a step. The iPhone home screen app has no browser Back button at all. I didn't test this; it needs a signed-in phone.</li>
+      <li><b>Send a test notification the moment it's switched on</b> ("Notifications are on. Your result will arrive like this."). It proves the setup worked while they're still looking.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <h2>3. A clearer first visit</h2>
+  <div class="two">
+    <div class="card"><h3>The sequence</h3>
+      <ul>
+        <li><b>1. Tap a company.</b> The landing page's first screen is the game. No account, no reading.</li>
+        <li><b>2. Read, give a reason, final pick, one question.</b> As now, with a one-line header and the next action fixed at the foot of the screen.</li>
+        <li><b>3. Done, and one ask.</b> When the result lands in their own time, then "Create a free account" with two ways in.</li>
+        <li><b>4. Saved.</b> One confirmation, email by default, one optional platform-specific line.</li>
+        <li><b>5. The result.</b> Score, leaderboard name, then the home screen invitation.</li>
+      </ul>
+      <p style="font-size:14.5px;color:var(--muted)">They can leave at any step and nothing is gated. Skipping the account is never offered as a button, as you decided.</p>
+    </div>
+    <div class="card"><h3>Why it should work</h3>
+      <ul>
+        <li><b>Familiar pattern.</b> Daily games open on the puzzle. Munymo opens on a brochure.</li>
+        <li><b>One ask per screen.</b> Three benefits instead of four plus small print; two install steps instead of four.</li>
+        <li><b>The high point is finishing,</b> so that screen carries the ask and nothing else.</li>
+        <li><b>The unanswered question brings them back:</b> "was I right?" with a real day and time attached.</li>
+        <li><b>Each setup step confirms itself:</b> "Saved to your account", a test notification, "Munymo is on your home screen".</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>First visit, same on both platforms</h3>
+  <div class="phones">
+    <figure><div class="ph">
+      <div class="bar">munymo <small>☰</small></div>
+      <div class="body">
+        <span class="sm" style="font-weight:700;letter-spacing:.04em">MONDAY'S MATCHUP · ENERGY</span>
+        <h4>Which will do better on Monday?</h4>
+        <p class="sm">Go with your gut. You'll see the research next.</p>
+        <div class="pair"><div class="co"><i>COP</i>ConocoPhillips</div><div class="co"><i>OXY</i>Occidental Petroleum</div></div>
+        <p class="sm" style="text-align:center">Tap one to start. Free, 5 minutes, no account needed.</p>
+        <div class="box" style="margin-top:auto"><b>How it works</b><span class="sm">Gut pick → research → final pick → result after the US market closes.</span></div>
+        <p class="sm" style="text-align:center;text-decoration:underline">Watch the 90-second demo</p>
+      </div></div>
+      <figcaption><b>1. Landing</b>The two companies are the buttons. Everything else on today's page moves below this screen.</figcaption></figure>
+
+    <figure><div class="ph">
+      <div class="bar">munymo <small>☰</small></div>
+      <div class="body">
+        <div class="strip"><b>COP vs OXY</b><span>Your gut: COP</span></div>
+        <span class="sm"><b>Step 2 of 5</b> · Read the research</span>
+        <div class="box"><span class="sm">Gut pick saved on this device. <u>Create a free account</u> to lock it in.</span></div>
+        <h4 style="font-size:15px">Why these two?</h4>
+        <div class="lines"><span></span><span></span><span></span><span></span></div>
+        <h4 style="font-size:15px">Key metrics</h4>
+        <div class="pair"><div class="box"><span class="sm">P/E RATIO</span><b>14.3</b></div><div class="box"><span class="sm">P/E RATIO</span><b>7.3</b></div></div>
+      </div>
+      <div class="sticky"><div class="btn">Choose my reason →</div></div></div>
+      <figcaption><b>2. Research</b>One-line header. The next step is always in reach. The early ask (already built) stays as one quiet line.</figcaption></figure>
+
+    <figure><div class="ph">
+      <div class="bar">munymo <small>☰</small></div>
+      <div class="body">
+        <div class="strip"><b>COP vs OXY</b><span>Step 5 of 5</span></div>
+        <h4>You're done. <span class="ok">✓</span></h4>
+        <p>Your pick: <b>ConocoPhillips</b> · Leaning<br>Reading check: <span class="ok">correct</span></p>
+        <p class="sm">Result: <b>Tuesday about 6 AM your time</b>, after the US market closes.</p>
+        <div class="box hl">
+          <b>Create a free account to lock in your pick</b>
+          <span class="sm">We'll let you know at the close if you were right.</span>
+          <div class="btn g">G&nbsp; Continue with Google</div>
+          <div class="btn">Continue with email</div>
+          <span class="sm">Free, with no card and no catch. Delete it anytime.</span>
+        </div>
+        <p class="sm" style="text-align:center">Already have an account? <u>Sign in</u> · <u>Remind me instead</u></p>
+      </div></div>
+      <figcaption><b>3. The ask</b>First thing on the final step. The two sign-up choices are on the card, so there is no separate form to open. Your approved line is unchanged.</figcaption></figure>
+
+    <figure><div class="ph">
+      <div class="bar">munymo <small>✕</small></div>
+      <div class="body">
+        <h4>Check your email</h4>
+        <p>We sent a 6-digit code to <b>pat@example.com</b>.</p>
+        <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:5px">
+          <div class="box" style="height:40px"></div><div class="box" style="height:40px"></div><div class="box" style="height:40px"></div><div class="box" style="height:40px"></div><div class="box" style="height:40px"></div><div class="box" style="height:40px"></div></div>
+        <p class="sm">No password to make or remember. Your pick is saved the moment the code is in.</p>
+        <div class="btn" style="margin-top:auto">Lock in my pick</div>
+      </div></div>
+      <figcaption><b>4. Email route</b>One field, then a code the phone offers to fill in. No names, username or password. The leaderboard name is asked at the first result, as the spec says.</figcaption></figure>
+  </div>
+
+  <h3>Straight after the account is created</h3>
+  <div class="phones">
+    <figure><div class="ph">
+      <div class="bar">munymo <small>iPhone · Safari</small></div>
+      <div class="body">
+        <h4><span class="ok">✓</span> Saved to your account</h4>
+        <p>ConocoPhillips · Leaning · reading check correct.</p>
+        <div class="box"><b>Result: Tuesday about 6 AM</b><span class="sm">We'll email pat@example.com when it's in.</span></div>
+        <p class="sm" style="text-decoration:underline">Get it as a notification instead →</p>
+        <div class="box" style="margin-top:auto"><span class="sm"><b>Day 1.</b> Tuesday's matchup opens after this one closes.</span></div>
+      </div></div>
+      <figcaption><b>5a. iPhone</b>Email works with no setup, so nothing is asked. The one link opens the home screen sheet for people who want it now.</figcaption></figure>
+
+    <figure><div class="ph">
+      <div class="bar">munymo <small>Android · Chrome</small></div>
+      <div class="body">
+        <h4><span class="ok">✓</span> Saved to your account</h4>
+        <p>ConocoPhillips · Leaning · reading check correct.</p>
+        <div class="box"><b>Result: Tuesday about 6 AM</b><span class="sm">We'll email pat@example.com when it's in.</span></div>
+        <div class="box hl"><b>Rather get it on your lock screen?</b><span class="sm">One notification when the result lands, one before a pick locks.</span><div class="btn">Turn on notifications</div><span class="sm" style="text-align:center">Not now</span></div>
+      </div></div>
+      <figcaption><b>5b. Android</b>Notifications work in the browser, so offer them here in one tap. No home screen ask yet.</figcaption></figure>
+
+    <figure><div class="ph">
+      <div class="bar">munymo <small>in Facebook / Instagram</small></div>
+      <div class="body">
+        <h4><span class="ok">✓</span> Saved to your account</h4>
+        <p>ConocoPhillips · Leaning · reading check correct.</p>
+        <div class="box"><b>Result: Tuesday about 6 AM</b><span class="sm">We'll email pat@example.com when it's in.</span></div>
+        <div class="box"><b>Next time, open munymo.com in Safari</b><span class="sm">You're inside Facebook's browser, which can't keep you signed in or send notifications.</span><div class="btn ghost">Copy link</div></div>
+      </div></div>
+      <figcaption><b>5c. Inside a social app</b>Sign-up here offered email only. On Android the box says Chrome. This is where invite links from social posts land.</figcaption></figure>
+  </div>
+
+  <h3>Coming back for the result: the home screen invitation</h3>
+  <div class="phones">
+    <figure><div class="ph">
+      <div class="bar">munymo <small>iPhone · Safari</small></div>
+      <div class="body"><h4>You were right.</h4><p>COP +1.4% · OXY +0.6%<br><b>Score 83</b></p></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <b style="font:700 15px 'DM Sans',sans-serif">Put Munymo on your home screen</b>
+        <span class="sm">It opens like an app, stays signed in, and can send your result as a notification. It's a shortcut, not an App Store download.</span>
+        <div class="row"><span class="n">1</span><span>Tap <b>•••</b> at the bottom right, then <b>Share</b></span></div>
+        <div class="row"><span class="n">2</span><span>Tap <b>Add to Home Screen</b>, then <b>Add</b></span></div>
+        <span class="sm">Then open Munymo from the new icon. It will ask you to sign in once more and take it from there.</span>
+        <div class="btn">Got it</div>
+        <span class="sm" style="text-align:center">Keep using email</span>
+      </div></div>
+      <figcaption><b>6a. iPhone sheet, revised</b>Two steps they do now; the rest is handed to the app. Three benefits. In Chrome on iPhone step 1 reads "Tap Share in the address bar".</figcaption></figure>
+
+    <figure><div class="ph">
+      <div class="bar">munymo <small>home screen app</small></div>
+      <div class="body">
+        <h4>Welcome back</h4>
+        <p>Sign in once here and you'll stay signed in.</p>
+        <div class="btn g">G&nbsp; Continue with Google</div>
+        <div class="btn">Continue with email</div>
+        <p class="sm">Apple keeps this app's sign-in separate from Safari. Use the same Google account or email as before.</p>
+        <div class="sys" style="margin-top:auto"><b>"Munymo" Would Like to Send You Notifications</b>Alerts, sounds and icon badges.<div class="act"><span>Don't Allow</span><span>Allow</span></div></div>
+        <p class="sm" style="text-align:center">Shown after sign-in, when they tap "Turn on notifications"</p>
+      </div></div>
+      <figcaption><b>6b. iPhone, first open of the app</b>Sign in, then one button that brings up Apple's box, then a test notification. Today this screen is the guest game.</figcaption></figure>
+
+    <figure><div class="ph">
+      <div class="bar">munymo <small>Android · Chrome</small></div>
+      <div class="body">
+        <h4>You were right.</h4><p>COP +1.4% · OXY +0.6%<br><b>Score 83</b></p>
+        <div class="box hl"><b>Add Munymo to your home screen</b><span class="sm">One tap. Opens like an app, no download from the Play Store.</span><div class="btn">Install</div><span class="sm" style="text-align:center">Not now</span></div>
+        <div class="sys" style="margin-top:auto"><b>Install app?</b>Munymo · munymo.com<div class="act"><span>Cancel</span><span>Install</span></div></div>
+        <p class="sm" style="text-align:center">Chrome's own box, opened by the button</p>
+      </div></div>
+      <figcaption><b>6c. Android</b>A real Install button. No second sign-in and no steps to follow. Samsung Internet and Firefox get "Menu, then Add to Home screen" instead.</figcaption></figure>
+  </div>
+</section>
+
+<section class="col">
+  <h2>4. Decisions that are yours</h2>
+  <ul>
+    <li><b>Landing page opens on the matchup.</b> The marketing sections stay, below the first screen.</li>
+    <li><b>Google or email code only,</b> set in the Clerk dashboard. Everything about the iPhone second sign-in depends on this.</li>
+    <li><b>Guests and points.</b> The live page shows a guest "40 of 40 banked"; the spec says guests see no points. One of them should change.</li>
+    <li><b>Home screen ask moves to the first result</b> for both platforms. The spec has it on the second visit for iPhone only and nowhere for Android.</li>
+    <li><b>Social-app browsers</b> get email-only sign-up and an "open in Safari / Chrome" line.</li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>

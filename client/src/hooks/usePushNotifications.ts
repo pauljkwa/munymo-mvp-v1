@@ -12,6 +12,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
+import { currentPlatform, isIOS, isStandalone } from "@/lib/platform";
+import { trackEvent } from "@/lib/analytics";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -37,18 +39,9 @@ function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
   return outputArray.buffer;
 }
 
-/** Detect iOS (iPhone/iPad) */
-function isIOS(): boolean {
-  return /iphone|ipad|ipod/i.test(navigator.userAgent);
-}
-
-/** Detect if running as an installed PWA (standalone mode) */
-export function isStandalone(): boolean {
-  return (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    (window.navigator as any).standalone === true
-  );
-}
+// isIOS / isStandalone live in @/lib/platform; isStandalone is re-exported so
+// existing imports from this file keep working.
+export { isStandalone };
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
@@ -65,6 +58,7 @@ export function usePushNotifications() {
 
   const subscribeMutation = trpc.push.subscribe.useMutation();
   const unsubscribeMutation = trpc.push.unsubscribe.useMutation();
+  const sendTestMutation = trpc.push.sendTest.useMutation();
 
   // ─── Determine initial state ────────────────────────────────────────────────
 
@@ -167,11 +161,12 @@ export function usePushNotifications() {
 
   // ─── Subscribe ───────────────────────────────────────────────────────────────
 
-  const subscribe = useCallback(async () => {
+  /** Resolves true only when the device is subscribed and saved on the server. */
+  const subscribe = useCallback(async (): Promise<boolean> => {
     setError(null);
     if (!vapidData?.key) {
       setError("Push notifications are not configured.");
-      return;
+      return false;
     }
 
     try {
@@ -180,7 +175,8 @@ export function usePushNotifications() {
       if (permission !== "granted") {
         setState("permission_denied");
         setError("Notification permission was denied. You can enable it in your browser settings.");
-        return;
+        trackEvent("push_blocked", { platform: currentPlatform() });
+        return false;
       }
 
       // Get service worker registration
@@ -205,11 +201,17 @@ export function usePushNotifications() {
       setSubscription(pushSub);
       setState("subscribed");
       await refetchStatus();
+      trackEvent("push_enabled", { platform: currentPlatform() });
+      // Prove it works straight away so the player isn't left wondering. The
+      // server rate-limits this; a failure here must never undo the subscribe.
+      sendTestMutation.mutateAsync().catch((err) => console.warn("[push] test notification failed:", err));
+      return true;
     } catch (err: any) {
       console.error("[push] subscribe error:", err);
       setError(err?.message ?? "Failed to enable notifications.");
+      return false;
     }
-  }, [vapidData, subscribeMutation, refetchStatus]);
+  }, [vapidData, subscribeMutation, sendTestMutation, refetchStatus]);
 
   // ─── Unsubscribe ─────────────────────────────────────────────────────────────
 

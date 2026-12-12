@@ -1,4 +1,6 @@
 import { useAuth } from "@/_core/hooks/useAuth";
+import { SignUpButton } from "@clerk/clerk-react";
+import { trackGuestStep } from "@/lib/funnel";
 import { trpc } from "@/lib/trpc";
 import { useState, useEffect, useRef } from "react";
 import { Link, useRoute } from "wouter";
@@ -248,10 +250,21 @@ export default function PracticeGame() {
   const { isAuthenticated, likelyAuthenticated } = useAuth();
   const utils = trpc.useUtils();
 
-  const { data: game, isLoading } = trpc.practice.getGame.useQuery(
+  // Guest practice (2026-12-08): a signed-out visitor plays the same loop.
+  // Their choices stay in this page's state and one stateless call scores them
+  // at the end; nothing is stored, so a reload starts the matchup again.
+  const isGuest = !isAuthenticated && !likelyAuthenticated;
+
+  const memberGame = trpc.practice.getGame.useQuery(
     { gameId },
     { enabled: isAuthenticated && Number.isFinite(gameId) }
   );
+  const guestGame = trpc.practice.guestGame.useQuery(
+    { gameId },
+    { enabled: isGuest && Number.isFinite(gameId), staleTime: Infinity }
+  );
+  const game = isGuest ? guestGame.data : memberGame.data;
+  const isLoading = isGuest ? guestGame.isLoading : memberGame.isLoading;
 
   usePageMeta({
     title: game
@@ -298,7 +311,7 @@ export default function PracticeGame() {
 
   const { data: question } = trpc.games.getValidationQuestion.useQuery(
     { gameId },
-    { enabled: isAuthenticated && step === "final" }
+    { enabled: (isAuthenticated || isGuest) && step === "final" }
   );
 
   // Resume where the player left off rather than restarting the game.
@@ -347,7 +360,20 @@ export default function PracticeGame() {
     onError: (e: { message: string }) => toast.error(e.message),
   });
 
-  if (likelyAuthenticated && isLoading) {
+  const guestScore = trpc.practice.guestScore.useMutation({
+    onSuccess: (r) => {
+      setResult(r as typeof result);
+      setValidationResult({
+        isCorrect: (r.validationScore ?? 0) > 0,
+        correctAnswer: r.correctAnswer ?? undefined,
+      });
+      setModalPhase("result");
+      trackGuestStep("practice_finished", gameId);
+    },
+    onError: (e: { message: string }) => toast.error(e.message),
+  });
+
+  if ((likelyAuthenticated || isGuest) && isLoading) {
     return (
       <PublicLayout>
         <div className="flex justify-center py-24">
@@ -357,12 +383,12 @@ export default function PracticeGame() {
     );
   }
 
-  if (!likelyAuthenticated || !game) {
+  if (!game) {
     return (
       <PublicLayout>
         <div className="container py-16 max-w-lg mx-auto text-center">
           <p className="text-sm mb-5" style={{ color: "var(--color-muted)" }}>
-            {likelyAuthenticated ? "That practice game isn't available." : "Sign in to practise."}
+            That practice game isn't available.
           </p>
           <Link href="/practice" className="btn-ghost text-sm px-5 py-2.5">
             Back to practice
@@ -469,7 +495,15 @@ export default function PracticeGame() {
             <button
               className="btn-gold text-sm px-6 py-3 w-full justify-center"
               disabled={!gutChoice || submitGut.isPending}
-              onClick={() => gutChoice && submitGut.mutate({ gameId, selection: gutChoice })}
+              onClick={() => {
+                if (!gutChoice) return;
+                if (isGuest) {
+                  trackGuestStep("practice_started", gameId);
+                  setStep("research");
+                  return;
+                }
+                submitGut.mutate({ gameId, selection: gutChoice });
+              }}
             >
               {submitGut.isPending ? <Loader2 size={15} className="animate-spin" /> : null}
               Lock in gut pick <ArrowRight size={15} />
@@ -778,6 +812,11 @@ export default function PracticeGame() {
               disabled={!finalChoice || submitFinal.isPending || (isV2 && (!confidence || !reasonMetric || !reasonSide))}
               onClick={() => {
                 if (!finalChoice) return;
+                if (isGuest) {
+                  if (isV2 && (!reasonMetric || !reasonSide || !confidence)) return;
+                  setModalPhase("confirm");
+                  return;
+                }
                 if (isV2) {
                   if (!reasonMetric || !reasonSide || !confidence) return;
                   submitFinal.mutate({ gameId, selection: finalChoice, reasonMetric, reasonSide, confidence });
@@ -895,6 +934,30 @@ export default function PracticeGame() {
                 You've already practised this matchup.
               </p>
             )}
+            {/* A guest has just had the whole loop and a score: the best moment
+                there is to ask. Never offered as "or skip" (Paul's rule). */}
+            {isGuest && result && (
+              <div className="pt-5 mb-6 border-t text-center" style={{ borderColor: "var(--color-border)" }}>
+                <p className="font-semibold mb-2" style={{ color: "var(--color-foreground)" }}>
+                  Make the next one count
+                </p>
+                <p className="text-sm mb-4" style={{ color: "var(--color-muted)" }}>
+                  That score isn't saved. With a free account, today's live matchup counts toward your score,
+                  your streak and the monthly leaderboard, and we send you the result at the close.
+                </p>
+                <SignUpButton mode="modal" forceRedirectUrl={`${window.location.origin}/game`}>
+                  <button
+                    className="btn-brand w-full justify-center"
+                    onClick={() => trackGuestStep("signup_opened", gameId)}
+                  >
+                    Create a free account <ArrowRight size={16} />
+                  </button>
+                </SignUpButton>
+                <p className="text-xs mt-3" style={{ color: "var(--color-subtle)" }}>
+                  Free, with no card and no catch.
+                </p>
+              </div>
+            )}
             <div className="flex gap-2 justify-center flex-wrap">
               <Link href="/practice" className="btn-gold text-sm px-5 py-2.5">
                 Practise another <ArrowRight size={15} />
@@ -924,10 +987,20 @@ export default function PracticeGame() {
             setModalPhase("question");
           }}
           untimed={isV2}
-          onSubmitAnswer={(ans, timeMs) =>
-            submitValidation.mutate({ gameId, answer: ans, answerTimeMs: timeMs })
-          }
-          isSubmitting={submitValidation.isPending}
+          onSubmitAnswer={(ans, timeMs) => {
+            if (isGuest) {
+              if (!finalChoice) return;
+              guestScore.mutate({
+                gameId,
+                selection: finalChoice,
+                answer: ans,
+                ...(isV2 && reasonMetric && reasonSide && confidence ? { reasonMetric, reasonSide, confidence } : {}),
+              });
+              return;
+            }
+            submitValidation.mutate({ gameId, answer: ans, answerTimeMs: timeMs });
+          }}
+          isSubmitting={submitValidation.isPending || guestScore.isPending}
           result={validationResult}
           onClose={() => {
             setModalPhase(null);

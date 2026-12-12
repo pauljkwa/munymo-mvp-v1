@@ -49,6 +49,8 @@ export type ResultPublishedData = {
   resultMagicLink?: string | null;
   /** Token for "Play Today's Game" CTA → /game */
   magicLink?: string | null;
+  /** Player has an iPhone/iPad push device: adds the home screen icon line. */
+  onIphone?: boolean;
 };
 
 export type MissedGameData = {
@@ -260,6 +262,12 @@ export function buildResultPublishedEmail(data: ResultPublishedData): { subject:
     : "";
   const isDeadHeatNote = !!data.closeCallNote && data.closeCallNote.startsWith("Dead heat");
 
+  // Email links open Safari, which keeps its own sign-in separate from the
+  // home screen app, so an iPhone player with the app needs to be told.
+  const iphoneLine = data.onIphone
+    ? `<p style="margin:20px 0 0 0;font-size:13px;color:${TEXT_MUTED};line-height:1.6;text-align:center;">On your iPhone, open Munymo from your home screen icon to see it in the app.</p>`
+    : "";
+
   const scoreCell = (title: string, score: number, max: number, width: string, last = false, colour: string = DEEP_GREEN) => `
         <td style="padding:20px 8px;text-align:center;${last ? "" : `border-right:1px solid ${BORDER};`}" width="${width}">
           ${label(title)}
@@ -318,6 +326,7 @@ export function buildResultPublishedEmail(data: ResultPublishedData): { subject:
     <div style="text-align:center;">
       ${greenButton(playUrl, "Play Today's Game →")}
     </div>
+    ${iphoneLine}
   `);
 
   return { subject, html };

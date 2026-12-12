@@ -7,7 +7,7 @@
  * Flow:
  *   1. Visitor scans QR → GET /r/X7K2M9PQ
  *   2. Server looks up the code in referral_codes
- *   3. If active: records a scan event, sets a referral cookie, redirects to /
+ *   3. If active: records a scan event, sets a referral cookie, redirects to / (or /game for channel and personal links)
  *   4. If unassigned/suspended/not found: redirects to / with no cookie
  *
  * The referral cookie (munymo_ref) is read client-side after first sign-in
@@ -22,6 +22,7 @@ import { getDb } from "./db";
 import { referralCodes, referralEvents } from "../drizzle/schema";
 import { eq, and, gte, sql } from "drizzle-orm";
 import QRCode from "qrcode";
+import { CHANNEL_BATCH_ID } from "@shared/ownerDashboard";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -61,6 +62,19 @@ export function isValidReferralCode(code: string): boolean {
 /** The URL a referral QR encodes. Contains nothing about the member. */
 export function buildReferralUrl(code: string): string {
   return `${REFERRAL_BASE_URL}/r/${code.toUpperCase()}`;
+}
+
+/**
+ * Where a scan lands. Recruitment channel links and members' personal invite
+ * links go straight to the playable guest game (2026-12-08: six friends
+ * clicked a personal link, landed on the long home page and none signed up).
+ * Merch codes and anything inactive go to the landing page.
+ */
+export function referralRedirectTarget(
+  code: { status: string; batchId: string | null; memberUserId?: number | null } | null
+): "/" | "/game" {
+  if (!code || code.status !== "active") return "/";
+  return code.batchId === CHANNEL_BATCH_ID || code.memberUserId != null ? "/game" : "/";
 }
 
 /** Link-preview fetchers and crawlers must not count as scans. */
@@ -246,8 +260,8 @@ export function registerReferralRoutes(app: Express): void {
         path: "/",
       });
 
-      // Redirect to landing page
-      return res.redirect(302, "/");
+      // Redirect: channel and personal links to the game, merch to the landing page
+      return res.redirect(302, referralRedirectTarget(referral));
 
     } catch (err) {
       console.error("[referral] Error handling QR scan:", err);
@@ -284,4 +298,33 @@ export function registerReferralRoutes(app: Express): void {
       return res.status(500).type("text/plain").send("Could not render QR code");
     }
   });
+}
+
+/**
+ * Creates a recruitment channel link (see CHANNEL_BATCH_ID). Retries when the
+ * random code collides with an existing one.
+ */
+export async function createChannelCode(label: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database unavailable");
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = generateReferralCode();
+    try {
+      await db.insert(referralCodes).values({
+        code,
+        merchType: "other",
+        batchId: CHANNEL_BATCH_ID,
+        notes: label,
+        ownerId: null,
+        memberUserId: null,
+        status: "active",
+        enrolledAt: new Date(),
+      });
+    } catch {
+      continue; // most likely a code collision; try a fresh code
+    }
+    const [row] = await db.select().from(referralCodes).where(eq(referralCodes.code, code)).limit(1);
+    if (row) return row;
+  }
+  throw new Error("Could not create channel link");
 }

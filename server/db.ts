@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   InsertUser,
@@ -18,6 +18,7 @@ import {
   pushSubscriptions,
   referralCodes,
   referralEvents,
+  guestFunnelEvents,
   streakRecords,
   users,
   validationQuestions,
@@ -28,6 +29,7 @@ import {
   type ChartSnapshot,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
+import { CHANNEL_BATCH_ID } from "@shared/ownerDashboard";
 import { BENCHMARK_BOT_ID, HIDDEN_BOT_IDS, LEADERBOARD_QUALIFICATION_GAMES, TESTER_BOT_IDS } from "@shared/const";
 import { rankSeasonStandings, type SeasonRow } from "@shared/leaderboard";
 import type { PickOutcome } from "@shared/insight";
@@ -1431,6 +1433,25 @@ export async function getPushSubscriptionUserIds(): Promise<number[]> {
   return rows.map((r) => r.userId);
 }
 
+/**
+ * Ids of players who have at least one push device whose saved user agent is
+ * an iPhone or iPad. Used for the results email's "open Munymo from your home
+ * screen icon" line: email links open Safari, which has a separate sign-in
+ * from the home screen app. No schema change: userAgent is already stored.
+ */
+export async function getIosPushUserIds(): Promise<Set<number>> {
+  const db = await getDb();
+  if (!db) return new Set();
+  const rows = await db
+    .select({ userId: pushSubscriptions.userId, userAgent: pushSubscriptions.userAgent })
+    .from(pushSubscriptions);
+  const ids = new Set<number>();
+  for (const r of rows) {
+    if (r.userAgent && /iPhone|iPad/i.test(r.userAgent)) ids.add(r.userId);
+  }
+  return ids;
+}
+
 /** Live picks made on one game, tester bots excluded. */
 export async function countPicksForGame(gameId: number): Promise<number> {
   const db = await getDb();
@@ -1449,8 +1470,123 @@ export async function countEnrolledReferralCodes(): Promise<number> {
   const [row] = await db
     .select({ count: sql<number>`count(*)` })
     .from(referralCodes)
-    .where(eq(referralCodes.status, "active"));
+    .where(and(eq(referralCodes.status, "active"), or(isNull(referralCodes.batchId), ne(referralCodes.batchId, CHANNEL_BATCH_ID))));
   return Number(row?.count ?? 0);
+}
+
+// ─── Guest funnel (anonymous step counts) ────────────────────────────────────
+
+/** Rows a single visitor may add in total; a real visitor needs a few dozen at most. */
+const GUEST_FUNNEL_VISITOR_CAP = 300;
+
+/** Records one guest step, at most once per (visitor, step, game). */
+export async function insertGuestFunnelEvent(e: {
+  visitorId: string;
+  step: string;
+  gameId: number | null;
+  refCode: string | null;
+}): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  const existing = await db
+    .select({ step: guestFunnelEvents.step, gameId: guestFunnelEvents.gameId })
+    .from(guestFunnelEvents)
+    .where(eq(guestFunnelEvents.visitorId, e.visitorId))
+    .limit(GUEST_FUNNEL_VISITOR_CAP);
+  if (existing.length >= GUEST_FUNNEL_VISITOR_CAP) return;
+  if (existing.some((r) => r.step === e.step && (r.gameId ?? null) === e.gameId)) return;
+  await db.insert(guestFunnelEvents).values(e);
+}
+
+/**
+ * Guest steps since a date. Returns [] when the table is missing (code deployed
+ * before migration 0024 was applied) so the dashboard still loads.
+ */
+export async function getGuestFunnelRows(since: Date) {
+  const db = await getDb();
+  if (!db) return [];
+  try {
+    return await db
+      .select({
+        visitorId: guestFunnelEvents.visitorId,
+        step: guestFunnelEvents.step,
+        refCode: guestFunnelEvents.refCode,
+      })
+      .from(guestFunnelEvents)
+      .where(gte(guestFunnelEvents.createdAt, since))
+      .limit(50000);
+  } catch (err) {
+    console.warn("[guest-funnel] read failed:", err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+/** Display labels for invite and channel codes: channel name, or the member's name. */
+export async function getReferralCodeLabels(codes: string[]): Promise<Record<string, string>> {
+  const db = await getDb();
+  if (!db || codes.length === 0) return {};
+  const rows = await db
+    .select({
+      code: referralCodes.code,
+      batchId: referralCodes.batchId,
+      notes: referralCodes.notes,
+      memberUserId: referralCodes.memberUserId,
+      displayName: users.displayName,
+      name: users.name,
+    })
+    .from(referralCodes)
+    .leftJoin(users, eq(users.id, referralCodes.memberUserId))
+    .where(inArray(referralCodes.code, codes));
+  const out: Record<string, string> = {};
+  for (const r of rows) {
+    if (r.batchId === CHANNEL_BATCH_ID) out[r.code] = r.notes?.trim() || r.code;
+    else if (r.memberUserId != null) out[r.code] = `Personal link: ${r.displayName ?? r.name ?? `member ${r.memberUserId}`}`;
+    else out[r.code] = `Merch code ${r.code}`;
+  }
+  return out;
+}
+
+/** Recruitment channel links, newest first. */
+export async function getChannelCodeRows() {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select({
+      id: referralCodes.id,
+      code: referralCodes.code,
+      label: referralCodes.notes,
+      createdAt: referralCodes.createdAt,
+      totalScans: referralCodes.totalScans,
+    })
+    .from(referralCodes)
+    .where(eq(referralCodes.batchId, CHANNEL_BATCH_ID))
+    .orderBy(desc(referralCodes.createdAt), desc(referralCodes.id));
+}
+
+/** Attributed sign-ups for a set of referral code ids. */
+export async function getChannelSignups(codeIds: number[]) {
+  const db = await getDb();
+  if (!db || codeIds.length === 0) return [];
+  const rows = await db
+    .select({ codeId: referralEvents.referralCodeId, userId: referralEvents.referredUserId })
+    .from(referralEvents)
+    .where(and(eq(referralEvents.eventType, "signup"), inArray(referralEvents.referralCodeId, codeIds), isNotNull(referralEvents.referredUserId)));
+  return rows.flatMap((r) => (r.userId === null ? [] : [{ codeId: r.codeId, userId: r.userId }]));
+}
+
+/** One row per (user, game) for the given users: the newest pick time on that game. */
+export async function getPickGamesForUsers(userIds: number[]) {
+  const db = await getDb();
+  if (!db || userIds.length === 0) return [];
+  return db
+    .select({
+      userId: playerPicks.userId,
+      gameId: playerPicks.gameId,
+      createdAt: sql<Date>`max(${playerPicks.createdAt})`.mapWith(playerPicks.createdAt),
+    })
+    .from(playerPicks)
+    .where(inArray(playerPicks.userId, userIds))
+    .groupBy(playerPicks.userId, playerPicks.gameId);
 }
 
 /** Referral scans and sign-ups since a moment. */

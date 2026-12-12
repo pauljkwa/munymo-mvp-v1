@@ -16,7 +16,9 @@ self.addEventListener("push", (event) => {
     body: "You have a new notification.",
     url: "/",
     icon: MUNYMO_LOGO,
-    badge: MUNYMO_LOGO,
+    // Android draws the badge as a one-color silhouette in the status bar, so
+    // it must be white on transparent; the full logo became a white square.
+    badge: "/badge-96.png",
     tag: "munymo-default",
   };
 

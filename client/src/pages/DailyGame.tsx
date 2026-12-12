@@ -16,13 +16,18 @@ import { MetricExplanationSheet } from "@/components/MetricExplanationSheet";
 import { metricGroupInfo } from "@/lib/metricGroups";
 import { selectLessonOfTheDay } from "@/lib/lessonOfTheDay";
 import { ALL_LEVELS } from "@/content/lessons";
-import { toast } from "sonner";
+import { toast, type ExternalToast } from "sonner";
 import { ValidationModal } from "@/components/ValidationModal";
 import ResultReminderPrompt from "@/components/ResultReminderPrompt";
 import MoreToPlay from "@/components/MoreToPlay";
 import LeaderboardNamePrompt from "@/components/LeaderboardNamePrompt";
+import { InstallCard } from "@/components/InstallCard";
+import { PostSignupSetup } from "@/components/PostSignupSetup";
+import { StandaloneWelcome } from "@/components/StandaloneWelcome";
+import { currentPlatform } from "@/lib/platform";
 import { isStandalone } from "@/hooks/usePushNotifications";
 import { trackEvent } from "@/lib/analytics";
+import { trackGuestStep } from "@/lib/funnel";
 import {
   type GuestPick,
   type ReplayStep,
@@ -51,8 +56,10 @@ import {
   ExternalLink,
   GraduationCap,
   CalendarPlus,
+  ChevronDown,
 } from "lucide-react";
-import { downloadResultReminder } from "@/lib/calendar";
+import { downloadResultReminder, gameDayLabel, resultTimeFor } from "@/lib/calendar";
+import { sideFromPickParam, withoutPickParam } from "@/lib/pickParam";
 import {
   SCORE_WEIGHTS,
   CONFIDENCE_TABLE,
@@ -67,11 +74,50 @@ type GameStep = "gut" | "research" | "reason" | "final" | "submitted";
 
 const CONFIDENCE_LEVELS: ConfidenceLevel[] = ["tossup", "leaning", "confident"];
 
-/** Points shown on a confidence button: "{if right} / {if wrong}". */
-const confidencePoints = (level: ConfidenceLevel) => {
+/**
+ * One confidence choice, spelled out: "Leaning · +18 if right, +10 if wrong".
+ * The numbers come from CONFIDENCE_TABLE and SCORE_WEIGHTS, never typed here.
+ */
+const confidenceRow = (level: ConfidenceLevel) => {
   const [ifRight, ifWrong] = CONFIDENCE_TABLE[level];
-  return `${Math.round(SCORE_WEIGHTS.conf * ifRight)} / ${Math.round(SCORE_WEIGHTS.conf * ifWrong)}`;
+  const right = Math.round(SCORE_WEIGHTS.conf * ifRight);
+  const wrong = Math.round(SCORE_WEIGHTS.conf * ifWrong);
+  return {
+    label: CONFIDENCE_LABELS[level],
+    points: right === wrong ? `+${right} either way` : `+${right} if right, +${wrong} if wrong`,
+  };
 };
+
+const choiceStyle = (selected: boolean) => ({
+  background: selected ? "var(--color-brand)" : "var(--color-surface-raised)",
+  color: selected ? "var(--color-brand-foreground)" : "var(--color-foreground)",
+  border: `1px solid ${selected ? "var(--color-brand)" : "var(--color-border)"}`,
+});
+
+/**
+ * Confirmation messages sit at the bottom, above the fixed action bar (and the
+ * tab bar for signed-in players), so they never cover the header or the
+ * matchup the player is looking at (first-visit spec 2026-12-12).
+ */
+const BOTTOM_TOAST: ExternalToast = {
+  position: "bottom-center",
+  style: { marginBottom: "calc(env(safe-area-inset-bottom, 0px) + 140px)" },
+};
+const notify = {
+  success: (message: string, opts?: ExternalToast) => toast.success(message, { ...BOTTOM_TOAST, ...opts }),
+  error: (message: string, opts?: ExternalToast) => toast.error(message, { ...BOTTOM_TOAST, ...opts }),
+};
+
+/**
+ * "Result: Tuesday about 6 AM your time, after the US market closes." in the
+ * player's own time zone. Once that moment has passed and the result isn't up
+ * yet, say so rather than naming a time in the past.
+ */
+function resultLine(gameDate: string, withReason = true): string {
+  const r = resultTimeFor(gameDate);
+  if (r.at.getTime() <= Date.now()) return "Result: due any time now.";
+  return `Result: ${r.phrase}${withReason ? ", after the US market closes" : ""}.`;
+}
 
 const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -185,6 +231,15 @@ export default function DailyGame() {
   const recordOutboundClick = trpc.games.recordOutboundClick.useMutation();
 
   const [step, setStep] = useState<GameStep>("gut");
+  // Set when a signed-out player in the iPhone home screen app chooses
+  // "Just let me play" over signing in (see StandaloneWelcome below).
+  const [standaloneGuestOk, setStandaloneGuestOk] = useState(() => {
+    try {
+      return sessionStorage.getItem("munymo-standalone-guest") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [showFullResearch, setShowFullResearch] = useState(false);
   const researchNotesRef = useRef<HTMLDivElement>(null);
 
@@ -271,6 +326,36 @@ export default function DailyGame() {
     }
   }, [game?.id, isGuest]);
 
+  // Guest funnel: did this visitor find a game they could play, or a locked one?
+  useEffect(() => {
+    if (!isGuest || !game?.id) return;
+    if (game.status === "active") trackGuestStep("game_seen", game.id);
+    else if (!readGuestPick(game.id)?.final) trackGuestStep("locked_seen", game.id);
+  }, [isGuest, game?.id, game?.status]);
+
+  // /game?pick=a|b comes from the home page's two company buttons. It only
+  // PRESELECTS that card on the gut step; the visitor still taps Confirm,
+  // because a gut pick can't be changed once saved. Ignored when a gut pick
+  // already exists (server or this browser) or the game is locked. Read once,
+  // then removed from the address so a refresh or a shared link can't re-apply it.
+  const pickParamHandled = useRef(false);
+  useEffect(() => {
+    if (pickParamHandled.current || !game?.id) return;
+    // Wait until we know whether a server-side pick exists.
+    if (!isGuest && (!isAuthenticated || isLoadingPick)) return;
+    pickParamHandled.current = true;
+    const search = window.location.search;
+    const side = sideFromPickParam({
+      search,
+      locked: game.status === "locked" || game.status === "result_published",
+      hasGutPick: Boolean(myPick?.gutSelection) || Boolean(isGuest && readGuestPick(game.id)?.gut),
+    });
+    if (side) setGutSelection(side);
+    if (new URLSearchParams(search).has("pick")) {
+      window.history.replaceState(window.history.state, "", withoutPickParam(window.location.href));
+    }
+  }, [game?.id, game?.status, isGuest, isAuthenticated, isLoadingPick, myPick?.gutSelection]);
+
   // On sign-in, submit the guest's stored picks through the normal protected
   // mutations, so lockout and scoring stay server-enforced. The account's own
   // pick always wins (planReplay).
@@ -328,19 +413,20 @@ export default function DailyGame() {
       if (done.length === 0) {
         // Locked while they were deciding. A locked game with no pick sends
         // them on to /practice via the existing missed-game redirect.
-        toast.error("Today's game locked before your pick could be saved. Your account is ready, so tomorrow's game counts.", { duration: 10000 });
+        notify.error("Today's game locked before your pick could be saved. Your account is ready, so tomorrow's game counts.", { duration: 10000 });
         return;
       }
       trackEvent("guest_converted");
+      trackGuestStep("converted", gameId);
       setJustConverted(true);
       if (quizCorrect !== undefined && stored.quizCorrect === undefined) {
         // Answered before guests were shown the verdict: pause, then reveal.
         setValidationResult({ isCorrect: quizCorrect });
         setModalPhase("reveal");
       } else if (failure) {
-        toast.error(failure.message);
+        notify.error(failure.message);
       } else {
-        toast.success("You're in! Your pick is locked in and will be scored at the close.");
+        notify.success("You're in! Your pick is locked in and will be scored at the close.");
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -372,9 +458,9 @@ export default function DailyGame() {
   const submitGut = trpc.picks.submitGut.useMutation({
     onSuccess: () => {
       setStep("research");
-      toast.success("Gut selection saved — now read the research.");
+      notify.success("Gut pick saved. Now read the research.");
     },
-    onError: (e: { message: string }) => toast.error(e.message),
+    onError: (e: { message: string }) => notify.error(e.message),
   });
 
   const submitFinal = trpc.picks.submitFinal.useMutation({
@@ -383,15 +469,16 @@ export default function DailyGame() {
         utils.picks.getMyPick.invalidate({ gameId: game.id });
         utils.games.getCommunityStats.invalidate({ gameId: game.id });
       }
-      // Open the validation confirmation modal
+      // The reading check opens straight away; the old amber "read before
+      // continuing" screen in between is gone (first-visit spec 2026-12-12).
       if (validationQ) {
-        setModalPhase("confirm");
+        setModalPhase("question");
       } else {
         setStep("submitted");
-        toast.success("Final selection submitted. Good luck!");
+        notify.success("Final pick submitted. Good luck!");
       }
     },
-    onError: (e: { message: string }) => toast.error(e.message),
+    onError: (e: { message: string }) => notify.error(e.message),
   });
 
   const submitValidation = trpc.picks.submitValidation.useMutation({
@@ -404,7 +491,7 @@ export default function DailyGame() {
       setModalPhase("result");
     },
     onError: (e: { message: string }) => {
-      toast.error(e.message);
+      notify.error(e.message);
       setModalPhase(null);
       setStep("submitted");
     },
@@ -415,7 +502,9 @@ export default function DailyGame() {
   const handleCloseModal = () => {
     setModalPhase(null);
     setStep("submitted");
-    toast.success(isGuest ? "All done! Come back after the close to see if you were right." : "All done — your picks are locked in!");
+    notify.success(
+      isGuest && game ? `All done! ${resultLine(game.gameDate, false)}` : "All done — your picks are locked in!"
+    );
   };
 
   if (isLoading) {
@@ -435,6 +524,28 @@ export default function DailyGame() {
       <PublicLayout>
         <div className="container py-24 flex justify-center">
           <Loader2 size={32} className="animate-spin" style={{ color: "var(--color-brand)" }} />
+        </div>
+      </PublicLayout>
+    );
+  }
+
+  // iPhone home screen app, signed out: Apple keeps its sign-in separate from
+  // Safari, so a player who just added the icon would land on the guest game
+  // and think they were starting again. Greet them with sign-in first.
+  if (isGuest && !standaloneGuestOk && currentPlatform() === "ios-standalone") {
+    return (
+      <PublicLayout>
+        <div className="container py-16">
+        <StandaloneWelcome
+            onPlayAsGuest={() => {
+              setStandaloneGuestOk(true);
+              try {
+                sessionStorage.setItem("munymo-standalone-guest", "1");
+              } catch {
+                /* still honoured for this page view */
+              }
+            }}
+          />
         </div>
       </PublicLayout>
     );
@@ -471,14 +582,144 @@ export default function DailyGame() {
     return new Date(myPick.finalSubmittedAt) >= lockoutTime;
   })();
 
+  // Step in words, not dots: "Step 2 of 5 · Read the research".
   const stepLabels: GameStep[] = isV2
     ? ["gut", "research", "reason", "final", "submitted"]
     : ["gut", "research", "final", "submitted"];
-  const stepDisplayLabels = isV2
-    ? ["Gut Pick", "Research", "Your Reason", "Final Pick", "Done"]
-    : ["Gut Pick", "Research", "Final Pick", "Done"];
-  const stepIndex = (s: GameStep) => stepLabels.indexOf(s);
-  const currentIndex = stepIndex(step);
+  const stepNames = isV2
+    ? ["Gut pick", "Read the research", "Your reason", "Final pick", "Reading check"]
+    : ["Gut pick", "Read the research", "Final pick", "Reading check"];
+  const currentIndex = stepLabels.indexOf(step);
+  const stepLine =
+    step === "submitted" ? null : `Step ${currentIndex + 1} of ${stepNames.length} · ${stepNames[currentIndex]}`;
+
+  const day = gameDayLabel(game.lockoutAt);
+  const gutSide: "A" | "B" | null = myPick?.gutSelection ?? guestPick?.gut ?? gutSelection;
+  const nameOfSide = (side: "A" | "B" | null) =>
+    side === "A" ? displayCompanyName(game.companyAName) : side === "B" ? displayCompanyName(game.companyBName) : "";
+  const tickerOfSide = (side: "A" | "B" | null) =>
+    side === "A" ? game.companyATicker : side === "B" ? game.companyBTicker : "";
+  const otherSide = (side: "A" | "B") => (side === "A" ? "B" : "A");
+
+  const finishResearch = () => {
+    if (isGuest) trackGuestStep("research_done", game.id);
+    goToFinalStep();
+  };
+  const continueFromReason = () => {
+    setStep("final");
+    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" }));
+  };
+  const submitFinalPick = () => {
+    if (!finalSelection || !game.id) return;
+    if (isV2 && (!reasonMetric || !reasonSide || !confidence)) return;
+    const v2Fields = isV2 && reasonMetric && reasonSide && confidence
+      ? { reasonMetric, reasonSide, confidence }
+      : {};
+    if (isGuest) {
+      saveGuestPick({
+        ...(guestPick ?? { gameId: game.id, gut: gutSelection ?? finalSelection, savedAt: Date.now() }),
+        final: finalSelection,
+        ...v2Fields,
+        savedAt: Date.now(),
+      });
+      trackEvent("guest_final_pick");
+      trackGuestStep("final_pick", game.id);
+      if (validationQ) setModalPhase("question");
+      else setStep("submitted");
+      return;
+    }
+    submitFinal.mutate({ gameId: game.id, selection: finalSelection, ...v2Fields });
+  };
+
+  // The step's main button lives in the fixed bar at the foot of the screen so
+  // it never scrolls away under the research or the confidence choices.
+  const barAction: BarAction | null = isLocked
+    ? null
+    : step === "research"
+    ? {
+        label: isV2 ? "I've read it. Choose my reason" : "I've read it. Make my final pick",
+        onClick: finishResearch,
+      }
+    : step === "reason" && isV2
+    ? { label: "Continue to final pick", onClick: continueFromReason, disabled: !reasonMetric || !reasonSide }
+    : step === "final"
+    ? {
+        label: "Submit final pick",
+        icon: "lock",
+        onClick: submitFinalPick,
+        disabled: !finalSelection || submitFinal.isPending || (isV2 && !confidence),
+        pending: submitFinal.isPending,
+      }
+    : null;
+
+  // A guest who has made their picks sees one closed "While you wait" row
+  // instead of the lesson question, more games and yesterday's result stacked
+  // below the account ask.
+  const guestFinished = isGuest && step === "submitted";
+
+  const yesterdayCard = previousGame ? (() => {
+    const perfA = previousGame.companyAPerf != null ? parseFloat(String(previousGame.companyAPerf)) : null;
+    const perfB = previousGame.companyBPerf != null ? parseFloat(String(previousGame.companyBPerf)) : null;
+    const fmt = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+    const winnerTicker = previousGame.winner === "A" ? previousGame.companyATicker : previousGame.companyBTicker;
+    return (
+      <a
+        href={`/game/${previousGame.id}/result`}
+        className="block mt-6 animate-fade-up"
+        style={{ textDecoration: "none" }}
+      >
+        <div
+          className="card-glass p-4 transition-all hover:shadow-md"
+          style={{ borderColor: "var(--color-border)" }}
+        >
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--color-subtle)" }}>
+              Yesterday's Result
+            </p>
+            <span className="text-xs font-semibold" style={{ color: "var(--color-brand)" }}>
+              View full result →
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {(["A", "B"] as const).map((side) => {
+              const ticker = side === "A" ? previousGame.companyATicker : previousGame.companyBTicker;
+              const perf = side === "A" ? perfA : perfB;
+              const isWinner = previousGame.winner === side;
+              const perfColor = perf == null ? "var(--color-subtle)" : perf >= 0 ? "var(--color-success)" : "var(--color-danger)";
+              return (
+                <div
+                  key={side}
+                  className="rounded-xl p-3 flex items-center justify-between gap-2"
+                  style={{
+                    background: isWinner ? "var(--color-brand)10" : "var(--color-surface-raised)",
+                    border: `1px solid ${isWinner ? "var(--color-brand)40" : "var(--color-border)"}`,
+                  }}
+                >
+                  <div className="flex items-center gap-2">
+                    {isWinner && <Trophy size={12} style={{ color: "var(--color-brand)", flexShrink: 0 }} />}
+                    <span className="text-sm font-bold" style={{ color: isWinner ? "var(--color-brand)" : "var(--color-foreground)" }}>
+                      {ticker}
+                    </span>
+                  </div>
+                  {perf != null && (
+                    <span className="text-sm font-bold font-mono" style={{ color: perfColor }}>
+                      {fmt(perf)}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {winnerTicker && !isDeadHeat(previousGame) && (
+            <p className="text-xs mt-2 text-center" style={{ color: "var(--color-muted)" }}>
+              <span style={{ color: "var(--color-brand)", fontWeight: 600 }}>{winnerTicker}</span> outperformed
+            </p>
+          )}
+          <SettlementNote game={previousGame} className="mt-2" />
+        </div>
+      </a>
+    );
+  })() : null;
 
   return (
     <PublicLayout>
@@ -504,6 +745,7 @@ export default function DailyGame() {
               // Guests get the verdict straight away (2026-10-05); the answer
               // and time are kept so they count if the guest creates an account.
               const withAnswer = { ...guestPick, validationAnswer: answer, answerTimeMs: timeMs };
+              trackGuestStep("quiz_answered", game.id);
               checkGuestAnswer.mutate(
                 { gameId: game.id, answer },
                 {
@@ -535,149 +777,133 @@ export default function DailyGame() {
       <div className="container py-10 max-w-3xl mx-auto">
         {isGuest && lastGuestPick && <LastGuestPickCard pick={lastGuestPick} />}
 
-        {/* Header */}
-        <div className="mb-8 animate-fade-up">
-          <div className="flex items-center justify-between flex-wrap gap-3 mb-2">
-            <h1 className="font-display text-3xl" style={{ color: "var(--color-foreground)" }}>
-              Today's Matchup
-            </h1>
-            {isLocked ? (
-              <span className="status-pill status-locked">
-                <Lock size={11} /> Locked
-              </span>
-            ) : (
-              <span className="status-pill status-active">
-                <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
-                Live
-              </span>
+        {/* Header. The full version (title, lock times, sector, the two big
+            company cards) is only for step 1. From step 2 on it shrinks to one
+            line so the research and the choices start near the top of a phone. */}
+        {step === "gut" ? (
+          <>
+            <div className="mb-6 animate-fade-up">
+              <div className="flex items-center justify-between flex-wrap gap-3 mb-2">
+                <h1 className="font-display text-3xl" style={{ color: "var(--color-foreground)" }}>
+                  {day.possessive} Matchup
+                </h1>
+                {isLocked ? (
+                  <span className="status-pill status-locked">
+                    <Lock size={11} /> Locked
+                  </span>
+                ) : (
+                  <span className="status-pill status-active">
+                    <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
+                    {/* "Live" on a Saturday for a game that opens Monday read wrong. */}
+                    {day.isToday ? "Live" : "Open"}
+                  </span>
+                )}
+              </div>
+              {lockoutTime && !isLocked && (
+                <p className="text-sm" style={{ color: "var(--color-muted)" }}>
+                  <Clock size={13} className="inline -mt-0.5 mr-1.5" />
+                  {/* Weekend games lock days away — name the day whenever the lockout isn't today */}
+                  Locks {lockoutTime.toDateString() !== new Date().toDateString()
+                    ? `${lockoutTime.toLocaleDateString([], { weekday: "long" })} at`
+                    : "at"}{" "}
+                  {lockoutTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} your time{" "}
+                  <span className="whitespace-nowrap" style={{ color: "var(--color-subtle)" }}>
+                    ({lockoutTime.toLocaleString("en-US", {
+                      ...(lockoutTime.toDateString() !== new Date().toDateString() ? { weekday: "short" } : {}),
+                      hour: "numeric",
+                      minute: "2-digit",
+                      timeZone: "America/New_York",
+                    })} New York)
+                  </span>
+                </p>
+              )}
+              {game.sector && (
+                <p className="text-sm mt-1" style={{ color: "var(--color-subtle)" }}>
+                  Sector: {game.sector}
+                </p>
+              )}
+            </div>
+
+            {stepLine && (
+              <p className="text-sm font-semibold mb-4 animate-fade-up delay-75" style={{ color: "var(--color-brand)" }}>
+                {stepLine}
+              </p>
+            )}
+
+            {/* Company cards: tap one to choose your gut pick */}
+            <div className="grid grid-cols-2 gap-4 mb-6 animate-fade-up delay-150">
+              {(["A", "B"] as const).map((side) => {
+                const name = side === "A" ? game.companyAName : game.companyBName;
+                const ticker = side === "A" ? game.companyATicker : game.companyBTicker;
+                const isGutSelected = gutSelection === side || myPick?.gutSelection === side;
+                const canSelect = !isLocked;
+
+                return (
+                  <button
+                    key={side}
+                    disabled={!canSelect}
+                    onClick={() => setGutSelection(side)}
+                    className="card-glass p-6 text-center transition-all duration-200"
+                    style={{
+                      borderColor: isGutSelected ? "var(--color-brand)" : undefined,
+                      boxShadow: isGutSelected
+                        ? "0 0 0 2px var(--color-brand), 0 8px 32px oklch(0.78 0.14 75 / 0.2)"
+                        : undefined,
+                      cursor: canSelect ? "pointer" : "default",
+                    }}
+                  >
+                    <div className="ticker-chip mx-auto mb-3">{ticker}</div>
+                    <p className="font-semibold text-sm" style={{ color: "var(--color-foreground)" }}>
+                      {displayCompanyName(name)}
+                    </p>
+                    {isGutSelected && (
+                      <div
+                        className="mt-3 flex items-center justify-center gap-1 text-xs font-semibold"
+                        style={{ color: "var(--color-brand)" }}
+                      >
+                        <CheckCircle2 size={13} /> Selected
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <div className="mb-5 animate-fade-up">
+            <div className="flex items-baseline justify-between gap-3 flex-wrap">
+              <h1 className="font-display text-xl" style={{ color: "var(--color-foreground)" }}>
+                {game.companyATicker} vs {game.companyBTicker}
+              </h1>
+              {gutSide && (
+                <p className="text-sm" style={{ color: "var(--color-muted)" }}>
+                  Your gut: <strong style={{ color: "var(--color-foreground)" }}>{tickerOfSide(gutSide)}</strong>
+                </p>
+              )}
+            </div>
+            {stepLine && (
+              <p className="text-sm font-semibold mt-1" style={{ color: "var(--color-brand)" }}>
+                {stepLine}
+              </p>
             )}
           </div>
-          {lockoutTime && !isLocked && (
-            <p className="text-sm" style={{ color: "var(--color-muted)" }}>
-              <Clock size={13} className="inline -mt-0.5 mr-1.5" />
-              {/* Weekend games lock days away — name the day whenever the lockout isn't today */}
-              Locks {lockoutTime.toDateString() !== new Date().toDateString()
-                ? `${lockoutTime.toLocaleDateString([], { weekday: "long" })} at`
-                : "at"}{" "}
-              {lockoutTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} your time{" "}
-              <span className="whitespace-nowrap" style={{ color: "var(--color-subtle)" }}>
-                ({lockoutTime.toLocaleString("en-US", {
-                  ...(lockoutTime.toDateString() !== new Date().toDateString() ? { weekday: "short" } : {}),
-                  hour: "numeric",
-                  minute: "2-digit",
-                  timeZone: "America/New_York",
-                })} New York)
-              </span>
-            </p>
-          )}
-          {game.sector && (
-            <p className="text-sm mt-1" style={{ color: "var(--color-subtle)" }}>
-              Sector: {game.sector}
-            </p>
-          )}
-        </div>
+        )}
 
         {/* Installed iPhone/Android app: offer notifications on open, whatever
             the step. Someone who finished their picks in Safari and then
             installed would otherwise never be asked inside the app. */}
         {isAuthenticated && step !== "research" && isStandalone() && <ResultReminderPrompt />}
 
-        {/* Progress steps */}
-        <div className="flex items-center gap-2 mb-8 animate-fade-up delay-75">
-          {stepLabels.map((s, i) => {
-            const isDone = currentIndex > i;
-            const isCurrent = currentIndex === i;
-            return (
-              <div key={s} className="flex items-center gap-2 flex-1">
-                <div className="flex flex-col items-center gap-1 flex-1">
-                  <div
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all"
-                    style={{
-                      background: isDone || isCurrent ? "var(--color-brand)" : "var(--color-surface-raised)",
-                      color: isDone || isCurrent ? "var(--color-brand-foreground)" : "var(--color-subtle)",
-                    }}
-                  >
-                    {isDone ? <CheckCircle2 size={14} /> : i + 1}
-                  </div>
-                  <span
-                    className="text-xs hidden sm:block"
-                    style={{ color: isCurrent ? "var(--color-brand)" : "var(--color-subtle)" }}
-                  >
-                    {stepDisplayLabels[i]}
-                  </span>
-                </div>
-                {i < stepLabels.length - 1 && (
-                  <div
-                    className="h-px flex-1 mb-4"
-                    style={{ background: isDone ? "var(--color-brand)" : "var(--color-border)" }}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Company cards */}
-        <div className="grid grid-cols-2 gap-4 mb-8 animate-fade-up delay-150">
-          {(["A", "B"] as const).map((side) => {
-            const name = side === "A" ? game.companyAName : game.companyBName;
-            const ticker = side === "A" ? game.companyATicker : game.companyBTicker;
-            const isGutSelected = gutSelection === side || myPick?.gutSelection === side;
-            const isFinalSelected = finalSelection === side || myPick?.finalSelection === side;
-            const showSelected =
-              step === "submitted"
-                ? isFinalSelected
-                : step === "gut"
-                ? isGutSelected
-                : step === "final"
-                ? isFinalSelected
-                : isGutSelected;
-            const canSelect = !isLocked && step !== "submitted" && step !== "research" && step !== "reason";
-
-            return (
-              <button
-                key={side}
-                disabled={!canSelect}
-                onClick={() => {
-                  if (step === "gut") setGutSelection(side);
-                  if (step === "final") setFinalSelection(side);
-                }}
-                className="card-glass p-6 text-center transition-all duration-200"
-                style={{
-                  borderColor: showSelected ? "var(--color-brand)" : undefined,
-                  boxShadow: showSelected
-                    ? "0 0 0 2px var(--color-brand), 0 8px 32px oklch(0.78 0.14 75 / 0.2)"
-                    : undefined,
-                  cursor: canSelect ? "pointer" : "default",
-                }}
-              >
-                <div className="ticker-chip mx-auto mb-3">{ticker}</div>
-                <p className="font-semibold text-sm" style={{ color: "var(--color-foreground)" }}>
-                  {displayCompanyName(name)}
-                </p>
-                {showSelected && (
-                  <div
-                    className="mt-3 flex items-center justify-center gap-1 text-xs font-semibold"
-                    style={{ color: "var(--color-brand)" }}
-                  >
-                    <CheckCircle2 size={13} /> Selected
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
         {/* ── Step: Gut ── */}
         {step === "gut" && !isLocked && (
           <div className="card-glass p-6 animate-scale-in">
             <div className="flex items-center gap-3 mb-4">
               <Brain size={20} style={{ color: "var(--color-brand)" }} />
-              <h3 style={{ color: "var(--color-foreground)" }}>Gut Selection</h3>
+              <h3 style={{ color: "var(--color-foreground)" }}>Gut pick</h3>
             </div>
             <p className="text-sm mb-6" style={{ color: "var(--color-muted)" }}>
               Before reading any research, pick the company you instinctively believe will
-              outperform today. Your raw, unfiltered intuition.
+              outperform {day.isToday ? "today" : `on ${day.word}`}. Your raw, unfiltered intuition.
             </p>
             <button
               className="btn-brand w-full justify-center"
@@ -687,8 +913,9 @@ export default function DailyGame() {
                 if (isGuest) {
                   saveGuestPick({ gameId: game.id, gut: gutSelection, savedAt: Date.now() });
                   trackEvent("guest_gut_pick");
+                  trackGuestStep("gut_pick", game.id);
                   setStep("research");
-                  toast.success("Gut selection saved — now read the research.");
+                  notify.success("Gut pick saved. Now read the research.");
                   return;
                 }
                 submitGut.mutate({ gameId: game.id, selection: gutSelection });
@@ -697,7 +924,7 @@ export default function DailyGame() {
               {submitGut.isPending ? (
                 <Loader2 size={16} className="animate-spin" />
               ) : (
-                <>Confirm Gut Selection <ArrowRight size={16} /></>
+                <>Confirm gut pick <ArrowRight size={16} /></>
               )}
             </button>
           </div>
@@ -710,6 +937,12 @@ export default function DailyGame() {
                 player has something riding on the result and is most likely to
                 say yes — not on a settings page they may never open. */}
             {isAuthenticated && <ResultReminderPrompt />}
+            {/* Guests used to meet the account ask only after the whole game,
+                below the fold (2026-12-08: six invited friends, no sign-ups).
+                This is the light version, at the moment they first have a pick
+                worth keeping. Signing up here replays the gut pick and they
+                carry on from this same step. */}
+            {isGuest && !isLocked && <GuestEarlyAsk />}
             <div className="card-glass p-6 mb-4">
               <div className="flex items-center gap-3 mb-4">
                 <BookOpen size={20} style={{ color: "var(--color-brand)" }} />
@@ -1027,14 +1260,14 @@ export default function DailyGame() {
                 )}
                 {isV2 ? (
                   <p className="text-sm" style={{ color: "var(--color-muted)" }}>
-                    After submitting your final selection, a{" "}
+                    After your final pick, a{" "}
                     <strong style={{ color: "var(--color-foreground)" }}>reading check</strong>{" "}
                     will open worth <strong style={{ color: "var(--color-foreground)" }}>{SCORE_WEIGHTS.check} points</strong>.
                     No timer. Study the research carefully.
                   </p>
                 ) : (
                   <p className="text-sm" style={{ color: "var(--color-muted)" }}>
-                    After submitting your final selection, a{" "}
+                    After your final pick, a{" "}
                     <strong style={{ color: "var(--color-foreground)" }}>timed Research Validation Question</strong>{" "}
                     will open worth <strong style={{ color: "var(--color-foreground)" }}>20% of your score</strong>.
                     Study the research carefully.
@@ -1043,13 +1276,7 @@ export default function DailyGame() {
               </div>
             )}
 
-            <button
-              className="btn-brand w-full justify-center"
-              onClick={goToFinalStep}
-            >
-              {isV2 ? "I've Read the Research — Choose My Reason" : "I've Read the Research — Make Final Pick"}
-              <ArrowRight size={16} />
-            </button>
+            {/* The "I've read it" button is in the fixed bar below (BottomBar). */}
           </div>
         )}
 
@@ -1061,16 +1288,11 @@ export default function DailyGame() {
             (game.companyATicker ?? "").toUpperCase(),
             (game.companyBTicker ?? "").toUpperCase()
           );
-          const choiceStyle = (selected: boolean) => ({
-            background: selected ? "var(--color-brand)" : "var(--color-surface-raised)",
-            color: selected ? "var(--color-brand-foreground)" : "var(--color-foreground)",
-            border: `1px solid ${selected ? "var(--color-brand)" : "var(--color-border)"}`,
-          });
           return (
             <div className="card-glass p-6 animate-scale-in">
               <div className="flex items-center gap-3 mb-4">
                 <Lightbulb size={20} style={{ color: "var(--color-brand)" }} />
-                <h3 style={{ color: "var(--color-foreground)" }}>Your Reason</h3>
+                <h3 style={{ color: "var(--color-foreground)" }}>Your reason</h3>
               </div>
               <p className="text-sm font-semibold mb-3" style={{ color: "var(--color-foreground)" }}>
                 Which highlighted metric is the main reason for your pick?
@@ -1122,17 +1344,6 @@ export default function DailyGame() {
                   </p>
                 </div>
               )}
-
-              <button
-                className="btn-brand w-full justify-center"
-                disabled={!reasonMetric || !reasonSide}
-                onClick={() => {
-                  setStep("final");
-                  requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" }));
-                }}
-              >
-                Continue to Final Pick <ArrowRight size={16} />
-              </button>
             </div>
           );
         })()}
@@ -1142,80 +1353,106 @@ export default function DailyGame() {
           <div className="card-glass p-6 animate-scale-in">
             <div className="flex items-center gap-3 mb-4">
               <TrendingUp size={20} style={{ color: "var(--color-brand)" }} />
-              <h3 style={{ color: "var(--color-foreground)" }}>Final Selection</h3>
+              <h3 style={{ color: "var(--color-foreground)" }}>Final pick</h3>
             </div>
-            <p className="text-sm mb-6" style={{ color: "var(--color-muted)" }}>
+            <p className="text-sm mb-5" style={{ color: "var(--color-muted)" }}>
               Having reviewed the research, confirm your official prediction. This is the pick
               that will be scored.
             </p>
+
+            {/* The gut pick stays in view, and neither answer is preselected:
+                staying put and switching are both deliberate. */}
+            <div className="mb-6">
+              {gutSide ? (
+                <>
+                  <p className="text-sm font-semibold mb-3" style={{ color: "var(--color-foreground)" }}>
+                    Your gut pick was {nameOfSide(gutSide)}
+                  </p>
+                  <div className="flex flex-col gap-2">
+                    {([gutSide, otherSide(gutSide)] as const).map((side, i) => (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() => setFinalSelection(side)}
+                        className="px-4 py-3 rounded-xl text-sm font-semibold text-left transition-all"
+                        style={choiceStyle(finalSelection === side)}
+                      >
+                        {i === 0 ? "Stay with" : "Switch to"} {nameOfSide(side)}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {(["A", "B"] as const).map((side) => (
+                    <button
+                      key={side}
+                      type="button"
+                      onClick={() => setFinalSelection(side)}
+                      className="px-4 py-3 rounded-xl text-sm font-semibold text-left transition-all"
+                      style={choiceStyle(finalSelection === side)}
+                    >
+                      {nameOfSide(side)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {isV2 && (
-              <div className="mb-6">
+              <div className="mb-2">
                 <p className="text-sm font-semibold mb-3" style={{ color: "var(--color-foreground)" }}>
                   How sure are you?
                 </p>
-                <div className="grid grid-cols-3 gap-2 mb-2">
+                <div className="flex flex-col gap-2 mb-2">
                   {CONFIDENCE_LEVELS.map((level) => {
-                    const selected = confidence === level;
+                    const row = confidenceRow(level);
                     return (
                       <button
                         key={level}
                         type="button"
                         onClick={() => setConfidence(level)}
-                        className="px-2 py-3 rounded-xl text-sm font-semibold transition-all"
-                        style={{
-                          background: selected ? "var(--color-brand)" : "var(--color-surface-raised)",
-                          color: selected ? "var(--color-brand-foreground)" : "var(--color-foreground)",
-                          border: `1px solid ${selected ? "var(--color-brand)" : "var(--color-border)"}`,
-                        }}
+                        className="px-4 py-3 rounded-xl text-sm text-left transition-all"
+                        style={choiceStyle(confidence === level)}
                       >
-                        {CONFIDENCE_LABELS[level]}
-                        <span className="block text-xs font-mono mt-0.5 opacity-80">{confidencePoints(level)}</span>
+                        <span className="font-semibold">{row.label}</span>
+                        <span className="opacity-80"> · {row.points}</span>
                       </button>
                     );
                   })}
                 </div>
                 <p className="text-xs" style={{ color: "var(--color-muted)" }}>
-                  Points if right / if wrong. Toss-up never loses.
+                  Toss-up never loses.
                 </p>
               </div>
             )}
-            <button
-              className="btn-brand w-full justify-center"
-              disabled={!finalSelection || submitFinal.isPending || (isV2 && !confidence)}
-              onClick={() => {
-                if (!finalSelection || !game.id) return;
-                if (isV2 && (!reasonMetric || !reasonSide || !confidence)) return;
-                const v2Fields = isV2 && reasonMetric && reasonSide && confidence
-                  ? { reasonMetric, reasonSide, confidence }
-                  : {};
-                if (isGuest) {
-                  saveGuestPick({
-                    ...(guestPick ?? { gameId: game.id, gut: gutSelection ?? finalSelection, savedAt: Date.now() }),
-                    final: finalSelection,
-                    ...v2Fields,
-                    savedAt: Date.now(),
-                  });
-                  trackEvent("guest_final_pick");
-                  if (validationQ) setModalPhase("confirm");
-                  else setStep("submitted");
-                  return;
-                }
-                submitFinal.mutate({ gameId: game.id, selection: finalSelection, ...v2Fields });
-              }}
-            >
-              {submitFinal.isPending ? (
-                <Loader2 size={16} className="animate-spin" />
-              ) : (
-                <>Submit Final Selection <Lock size={15} /></>
-              )}
-            </button>
+            {/* "Submit final pick" is in the fixed bar below (BottomBar). */}
           </div>
         )}
 
         {/* ── Submitted ── */}
+        {/* Guest finish (first-visit spec 2026-12-12): "You're done.", the result
+            time in their own time, then the account ask. Nothing else above it. */}
+        {step === "submitted" && isGuest && (
+          <GuestAskCard
+            gameId={game.id}
+            gameDate={game.gameDate}
+            pickName={nameOfSide(guestPick?.final ?? finalSelection)}
+            pickSide={guestPick?.final ?? finalSelection}
+            confidenceLabel={guestPick?.confidence ? CONFIDENCE_LABELS[guestPick.confidence] : null}
+            quizCorrect={guestPick?.quizCorrect}
+            quizAnswered={Boolean(guestPick?.validationAnswer)}
+            onRemind={() => downloadResultReminder(game.gameDate, `${game.companyATicker} vs ${game.companyBTicker}`)}
+            canAnswerQuiz={Boolean(validationQ) && !guestPick?.validationAnswer && !isLocked}
+            onAnswerQuiz={() => setModalPhase("question")}
+            status={game.status}
+            winner={game.winner ?? null}
+          />
+        )}
         {step === "submitted" && isGuest && isV2 && guestPick && (
-          <div className="mb-4">
+          <div className="mt-4">
             <YourDayCard
+              guest
               companyAName={game.companyAName}
               companyBName={game.companyBName}
               finalSide={guestPick.final ?? finalSelection}
@@ -1229,18 +1466,6 @@ export default function DailyGame() {
               }
             />
           </div>
-        )}
-        {step === "submitted" && isGuest && (
-          <GuestAskCard
-            pickName={(guestPick?.final ?? finalSelection) === "A" ? game.companyAName : game.companyBName}
-            pickSide={guestPick?.final ?? finalSelection}
-            quizCorrect={guestPick?.quizCorrect}
-            onRemind={() => downloadResultReminder(game.gameDate, `${game.companyATicker} vs ${game.companyBTicker}`)}
-            canAnswerQuiz={Boolean(validationQ) && !guestPick?.validationAnswer && !isLocked}
-            onAnswerQuiz={() => setModalPhase("confirm")}
-            status={game.status}
-            winner={game.winner ?? null}
-          />
         )}
 
         {step === "submitted" && !isGuest && !wasAutoSubmitted && (
@@ -1257,11 +1482,11 @@ export default function DailyGame() {
               style={{ color: "var(--color-success)" }}
             />
             <h3 className="mb-2" style={{ color: "var(--color-foreground)" }}>
-              Picks Submitted
+              {justConverted ? "Saved to your account" : "Picks Submitted"}
             </h3>
             <p className="text-sm mb-5" style={{ color: "var(--color-muted)" }}>
-              Your final selection is locked in. Results will be published after the game closes.
-              {justConverted && " We'll email you when they're in."}
+              Your final pick is locked in. {resultLine(game.gameDate)}
+              {justConverted && " We'll email you when it's in."}
             </p>
             {isV2 && (
               <YourDayCard
@@ -1281,7 +1506,7 @@ export default function DailyGame() {
             {validationQ && !myPick?.validationAnswer && !validationResult ? (
               <button
                 className="btn-brand w-full justify-center mb-3"
-                onClick={() => setModalPhase("confirm")}
+                onClick={() => setModalPhase("question")}
               >
                 Answer Validation Question
                 <ArrowRight size={16} />
@@ -1296,21 +1521,51 @@ export default function DailyGame() {
         {/* Nothing live left to play today. Previously this screen ended at
             "results will be published after the game closes" — accurate, and a
             dead end for the seven hours between lockout and the close. */}
+        {/* Straight after the account is created: one optional setup block,
+            chosen by platform (notifications on Android and desktop, a quiet
+            link to the home screen sheet on iPhone, "open in Safari/Chrome"
+            inside a social app's browser). Email is the default for everyone,
+            so nothing here is required. */}
         {justConverted && step === "submitted" && (
           <div className="mt-4">
-            <ResultReminderPrompt />
+            <PostSignupSetup />
           </div>
         )}
 
-        {step === "submitted" && isV2 && (
-          <EarlierLessonCard
-            key={game.id}
-            gameDate={game.gameDate}
-            completedLessonIds={(learnProgress ?? []).map((p) => p.lessonId)}
-          />
-        )}
+        {guestFinished ? (
+          <details className="card-glass mt-5 group">
+            <summary
+              className="cursor-pointer list-none px-5 py-4 flex items-center justify-between font-semibold text-sm"
+              style={{ color: "var(--color-foreground)", minHeight: 44 }}
+            >
+              While you wait
+              <ChevronDown size={16} className="transition-transform group-open:rotate-180" style={{ color: "var(--color-subtle)" }} />
+            </summary>
+            <div className="px-3 pb-4">
+              {isV2 && (
+                <EarlierLessonCard
+                  key={game.id}
+                  gameDate={game.gameDate}
+                  completedLessonIds={[]}
+                />
+              )}
+              <MoreToPlay />
+              {yesterdayCard}
+            </div>
+          </details>
+        ) : (
+          <>
+            {step === "submitted" && isV2 && (
+              <EarlierLessonCard
+                key={game.id}
+                gameDate={game.gameDate}
+                completedLessonIds={(learnProgress ?? []).map((p) => p.lessonId)}
+              />
+            )}
 
-        {(step === "submitted" || isLocked) && <MoreToPlay />}
+            {(step === "submitted" || isLocked) && <MoreToPlay />}
+          </>
+        )}
 
         {/* ── Auto-submitted (gut pick was submitted by cron at lockout) ── */}
         {(step === "submitted" && !isGuest && wasAutoSubmitted) && (
@@ -1330,7 +1585,7 @@ export default function DailyGame() {
               <strong style={{ color: "var(--color-foreground)" }}>
                 {myPick?.finalSelection === "A" ? game.companyAName : game.companyBName}
               </strong>{" "}
-              — was automatically locked in as your final selection.
+              — was automatically locked in as your final pick.
             </p>
             {validationQ && (
               <div
@@ -1353,7 +1608,7 @@ export default function DailyGame() {
             {validationQ ? (
               <button
                 className="btn-brand w-full justify-center"
-                onClick={() => setModalPhase("confirm")}
+                onClick={() => setModalPhase("question")}
               >
                 Answer Validation Question
                 <ArrowRight size={16} />
@@ -1384,12 +1639,26 @@ export default function DailyGame() {
               The submission window has closed. You did not submit a pick for today's game.
             </p>
             {isGuest && (
-              <SignUpButton mode="modal">
-                <button className="btn-brand w-full justify-center mt-5">
-                  Create a free account so tomorrow's game counts
+              <>
+                {/* A locked game used to be a dead end for a visitor: sign up
+                    or leave. A past matchup gives them the whole loop, with a
+                    score, right now. */}
+                <p className="text-sm mt-3" style={{ color: "var(--color-muted)" }}>
+                  You don't have to wait for the next one. Play a past matchup now and get your score straight away.
+                </p>
+                <Link href="/practice?missed=1" className="btn-brand w-full justify-center mt-4">
+                  Play a past matchup now
                   <ArrowRight size={16} />
-                </button>
-              </SignUpButton>
+                </Link>
+                <SignUpButton mode="modal">
+                  <button
+                    className="btn-ghost text-sm w-full justify-center mt-3"
+                    onClick={() => trackGuestStep("signup_opened")}
+                  >
+                    Create a free account so tomorrow's game counts
+                  </button>
+                </SignUpButton>
+              </>
             )}
           </div>
         )}
@@ -1462,6 +1731,12 @@ export default function DailyGame() {
               );
             })()}
 
+            {/* The home screen invitation: offered once the player has come
+                back for a result, never on arrival or at sign-up. The card
+                itself decides the wording per platform and remembers a
+                dismissal (returns once after 30 days, then never). */}
+            {isAuthenticated && myPick?.finalSelection && !isStandalone() && <InstallCard />}
+
             {/* Hindsight Spotlight */}
             {research?.hindsightSpotlight && (
               <div
@@ -1524,90 +1799,50 @@ export default function DailyGame() {
           </div>
         )}
 
-        {/* Yesterday's result card — shown after today's game elements, not between them */}
-        {previousGame && (() => {
-          const perfA = previousGame.companyAPerf != null ? parseFloat(String(previousGame.companyAPerf)) : null;
-          const perfB = previousGame.companyBPerf != null ? parseFloat(String(previousGame.companyBPerf)) : null;
-          const fmt = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
-          const winnerTicker = previousGame.winner === "A" ? previousGame.companyATicker : previousGame.companyBTicker;
-          return (
-            <a
-              href={`/game/${previousGame.id}/result`}
-              className="block mt-6 animate-fade-up"
-              style={{ textDecoration: "none" }}
-            >
-              <div
-                className="card-glass p-4 transition-all hover:shadow-md"
-                style={{ borderColor: "var(--color-border)" }}
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--color-subtle)" }}>
-                    Yesterday's Result
-                  </p>
-                  <span className="text-xs font-semibold" style={{ color: "var(--color-brand)" }}>
-                    View full result →
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(["A", "B"] as const).map((side) => {
-                    const ticker = side === "A" ? previousGame.companyATicker : previousGame.companyBTicker;
-                    const perf = side === "A" ? perfA : perfB;
-                    const isWinner = previousGame.winner === side;
-                    const perfColor = perf == null ? "var(--color-subtle)" : perf >= 0 ? "var(--color-success)" : "var(--color-danger)";
-                    return (
-                      <div
-                        key={side}
-                        className="rounded-xl p-3 flex items-center justify-between gap-2"
-                        style={{
-                          background: isWinner ? "var(--color-brand)10" : "var(--color-surface-raised)",
-                          border: `1px solid ${isWinner ? "var(--color-brand)40" : "var(--color-border)"}`,
-                        }}
-                      >
-                        <div className="flex items-center gap-2">
-                          {isWinner && <Trophy size={12} style={{ color: "var(--color-brand)", flexShrink: 0 }} />}
-                          <span className="text-sm font-bold" style={{ color: isWinner ? "var(--color-brand)" : "var(--color-foreground)" }}>
-                            {ticker}
-                          </span>
-                        </div>
-                        {perf != null && (
-                          <span className="text-sm font-bold font-mono" style={{ color: perfColor }}>
-                            {fmt(perf)}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                {winnerTicker && !isDeadHeat(previousGame) && (
-                  <p className="text-xs mt-2 text-center" style={{ color: "var(--color-muted)" }}>
-                    <span style={{ color: "var(--color-brand)", fontWeight: 600 }}>{winnerTicker}</span> outperformed
-                  </p>
-                )}
-                <SettlementNote game={previousGame} className="mt-2" />
-              </div>
-            </a>
-          );
-        })()}
+        {/* Yesterday's result card — after today's game elements, not between them.
+            A guest who has finished sees it inside "While you wait" instead. */}
+        {!guestFinished && yesterdayCard}
       </div>
 
-      {/* Floating Lockout Countdown Footer */}
-      {lockoutTime && !isLocked && step !== "submitted" && (
-        <LockoutCountdown lockoutTime={lockoutTime} />
+      {/* Fixed bar at the foot of the screen: the step's main button, with the
+          lockout countdown on step 1 or whenever under an hour remains. */}
+      {!isLocked && step !== "submitted" && (lockoutTime || barAction) && (
+        <BottomBar lockoutTime={lockoutTime} action={barAction} alwaysCountdown={step === "gut"} />
       )}
     </PublicLayout>
   );
 }
 
-// ─── Lockout Countdown Footer ─────────────────────────────────────────────────
+// ─── Bottom Bar (next action + lockout countdown) ─────────────────────────────
 
-function LockoutCountdown({ lockoutTime }: { lockoutTime: Date }) {
+type BarAction = {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  pending?: boolean;
+  icon?: "lock";
+};
+
+const HOUR_MS = 60 * 60 * 1000;
+
+function BottomBar({
+  lockoutTime,
+  action,
+  alwaysCountdown,
+}: {
+  lockoutTime: Date | null;
+  action: BarAction | null;
+  /** Step 1 shows the countdown whatever the time left; later steps only under an hour. */
+  alwaysCountdown: boolean;
+}) {
   // The bottom tab bar only exists for signed-in players. For a visitor the
   // bar used to float 56px above the bottom of the screen over the footer,
   // with an empty strip beneath it.
   const { likelyAuthenticated } = useAuth();
-  const [timeLeft, setTimeLeft] = useState(() => lockoutTime.getTime() - Date.now());
+  const [timeLeft, setTimeLeft] = useState(() => (lockoutTime ? lockoutTime.getTime() - Date.now() : Infinity));
 
   useEffect(() => {
+    if (!lockoutTime) return;
     const interval = setInterval(() => {
       const remaining = lockoutTime.getTime() - Date.now();
       setTimeLeft(remaining);
@@ -1617,6 +1852,9 @@ function LockoutCountdown({ lockoutTime }: { lockoutTime: Date }) {
   }, [lockoutTime]);
 
   if (timeLeft <= 0) return null;
+
+  const showCountdown = lockoutTime !== null && (alwaysCountdown || timeLeft < HOUR_MS);
+  if (!showCountdown && !action) return null;
 
   const totalSeconds = Math.floor(timeLeft / 1000);
   const hours = Math.floor(totalSeconds / 3600);
@@ -1634,35 +1872,70 @@ function LockoutCountdown({ lockoutTime }: { lockoutTime: Date }) {
     ? "oklch(0.45 0.15 60)"
     : "var(--color-primary)";
 
+  const countdown = (
+    <div
+      className={["flex items-center justify-center gap-3 px-4 py-2.5", isFlashing ? "animate-pulse" : ""].join(" ")}
+      style={{ background: bgColor, transition: "background 1s ease" }}
+    >
+      <Timer size={15} className="shrink-0" style={{ color: "rgba(255,255,255,0.8)" }} />
+      <span className="text-white text-sm font-medium" style={{ opacity: 0.9 }}>
+        Locks in
+      </span>
+      <span
+        className="text-white font-mono font-bold text-base tabular-nums"
+        style={{ letterSpacing: "0.1em" }}
+      >
+        {hours > 0 ? `${pad(hours)}:` : ""}{pad(minutes)}:{pad(seconds)}
+      </span>
+      {isCritical && (
+        <span className="text-white text-xs font-semibold" style={{ opacity: 0.9 }}>
+          — Make your pick now!
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <>
       {/* Spacer so page content isn't hidden behind this bar + bottom nav */}
-      <div className="h-[48px]" />
+      <div style={{ height: action ? (showCountdown ? 132 : 88) : 48 }} />
       <div
         className={[
-          "fixed left-0 right-0 z-40 flex items-center justify-center gap-3 px-4 py-3 shadow-[0_-2px_16px_rgba(0,0,0,0.15)]",
+          "fixed left-0 right-0 z-40 shadow-[0_-2px_16px_rgba(0,0,0,0.15)]",
           // On mobile dock on top of the BottomNav tab bar (56px + iOS
           // safe-area inset — keep in sync with BottomNav.tsx); desktop has no
           // tab bar, so sit at bottom-0.
           likelyAuthenticated ? "bottom-[calc(56px+env(safe-area-inset-bottom))] md:bottom-0" : "bottom-0",
-          isFlashing ? "animate-pulse" : "",
         ].join(" ")}
-        style={{ background: bgColor, transition: "background 1s ease" }}
+        style={action ? { background: "var(--color-surface)", borderTop: "1px solid var(--color-border)" } : undefined}
       >
-        <Timer size={15} className="shrink-0" style={{ color: "rgba(255,255,255,0.8)" }} />
-        <span className="text-white text-sm font-medium" style={{ opacity: 0.9 }}>
-          Locks in
-        </span>
-        <span
-          className="text-white font-mono font-bold text-base tabular-nums"
-          style={{ letterSpacing: "0.1em" }}
-        >
-          {hours > 0 ? `${pad(hours)}:` : ""}{pad(minutes)}:{pad(seconds)}
-        </span>
-        {isCritical && (
-          <span className="text-white text-xs font-semibold" style={{ opacity: 0.9 }}>
-            — Make your pick now!
-          </span>
+        {showCountdown && countdown}
+        {action && (
+          <div
+            className="px-4 pt-3 max-w-3xl mx-auto"
+            // Keep the button clear of the iPhone home indicator when there is no tab bar below it.
+            style={{ paddingBottom: likelyAuthenticated ? 12 : "calc(12px + env(safe-area-inset-bottom))" }}
+          >
+            <button
+              className="btn-brand w-full justify-center"
+              style={{ minHeight: 48 }}
+              disabled={action.disabled}
+              onClick={action.onClick}
+            >
+              {action.pending ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <>
+                  {action.label}
+                  {action.icon === "lock" ? <Lock size={15} /> : <ArrowRight size={16} />}
+                </>
+              )}
+            </button>
+          </div>
+        )}
+        {!action && (
+          // countdown-only bar keeps its old bottom inset behavior
+          <div style={{ background: bgColor, height: likelyAuthenticated ? 0 : "env(safe-area-inset-bottom)" }} />
         )}
       </div>
     </>
@@ -1674,10 +1947,9 @@ function LockoutCountdown({ lockoutTime }: { lockoutTime: Date }) {
 /** Why a free account is worth having. Every item is live today. */
 function AccountBenefits() {
   const items = [
-    "Get your result sent to you the moment it lands",
-    "Keep your score and build a daily streak",
-    "Climb the monthly leaderboard",
-    "See how your gut compares with your research over time",
+    "Your result sent to you when it lands",
+    "Your score, streak and place on the monthly leaderboard",
+    "Your gut against your research over time",
   ];
   return (
     <ul className="text-sm text-left space-y-1.5 mb-5 mx-auto max-w-sm" style={{ color: "var(--color-foreground)" }}>
@@ -1694,11 +1966,41 @@ function AccountBenefits() {
 function CreateAccountButton({ label }: { label: string }) {
   return (
     <SignUpButton mode="modal">
-      <button className="btn-brand w-full justify-center">
+      <button className="btn-brand w-full justify-center" onClick={() => trackGuestStep("signup_opened")}>
         {label}
         <ArrowRight size={16} />
       </button>
     </SignUpButton>
+  );
+}
+
+/**
+ * The light account ask shown to a guest right after the gut pick. Wording is
+ * Paul's approved line from the guest-play spec. No "skip" control: carrying
+ * on with the research is simply the rest of the page.
+ */
+function GuestEarlyAsk() {
+  return (
+    <div
+      className="card-glass p-4 mb-4 flex items-center gap-3 flex-wrap animate-fade-up"
+      style={{ borderColor: "var(--color-brand)" }}
+    >
+      <p className="text-sm flex-1 min-w-[12rem]" style={{ color: "var(--color-foreground)" }}>
+        <strong>Gut pick saved on this device.</strong>{" "}
+        <span style={{ color: "var(--color-muted)" }}>
+          Create a free account to lock in your pick, and we'll let you know at the close if you were right.
+        </span>
+      </p>
+      <SignUpButton mode="modal">
+        <button
+          className="btn-brand text-sm px-4 py-2 justify-center shrink-0"
+          onClick={() => trackGuestStep("signup_opened")}
+        >
+          Create a free account
+          <ArrowRight size={14} />
+        </button>
+      </SignUpButton>
+    </div>
   );
 }
 
@@ -1712,18 +2014,26 @@ const NO_CATCH =
  * offered as an option (Paul's rule).
  */
 function GuestAskCard({
+  gameId,
+  gameDate,
   pickName,
   pickSide,
+  confidenceLabel,
   quizCorrect,
+  quizAnswered,
   canAnswerQuiz,
   onAnswerQuiz,
   onRemind,
   status,
   winner,
 }: {
+  gameId: number;
+  gameDate: string;
   pickName: string;
   pickSide: "A" | "B" | null;
+  confidenceLabel: string | null;
   quizCorrect?: boolean;
+  quizAnswered: boolean;
   canAnswerQuiz: boolean;
   onAnswerQuiz: () => void;
   onRemind: () => void;
@@ -1733,7 +2043,8 @@ function GuestAskCard({
   const isOpen = status === "active" || status === "locked";
   useEffect(() => {
     trackEvent("guest_ask_shown");
-  }, []);
+    trackGuestStep("ask_shown", gameId);
+  }, [gameId]);
 
   const published = status === "result_published" && winner && pickSide;
 
@@ -1742,43 +2053,59 @@ function GuestAskCard({
       className="card-glass p-6 text-center animate-scale-in"
       style={{ borderColor: "var(--color-brand)", boxShadow: "0 0 0 1px var(--color-brand)" }}
     >
-      <p className="text-sm mb-1" style={{ color: "var(--color-muted)" }}>Your pick</p>
-      <h3 className="mb-2" style={{ color: "var(--color-foreground)" }}>{pickName}</h3>
-      {quizCorrect !== undefined && (
-        <p className="text-sm mb-3" style={{ color: quizCorrect ? "var(--color-success)" : "var(--color-error)" }}>
-          {quizCorrect ? "✓ Research question: correct" : "✗ Research question: incorrect"}
-        </p>
-      )}
-
       {published ? (
-        <p className="mb-5" style={{ color: "var(--color-foreground)" }}>
-          {pickSide === winner ? `You were right: ${pickName} came out ahead.` : `Not this time: the other company came out ahead.`}
-        </p>
+        <>
+          <p className="text-sm mb-1" style={{ color: "var(--color-muted)" }}>Your pick</p>
+          <h3 className="mb-2" style={{ color: "var(--color-foreground)" }}>{pickName}</h3>
+          <p className="mb-5" style={{ color: "var(--color-foreground)" }}>
+            {pickSide === winner ? `You were right: ${pickName} came out ahead.` : `Not this time: the other company came out ahead.`}
+          </p>
+        </>
       ) : (
         <>
-          <p className="text-sm mb-4" style={{ color: "var(--color-muted)" }}>
-            Results usually land within an hour of the US market close (4pm New York time). Come back then to see if you were right.
+          <h3 className="mb-3" style={{ color: "var(--color-foreground)" }}>You're done.</h3>
+          <p className="text-sm mb-1" style={{ color: "var(--color-foreground)" }}>
+            Your pick: <strong>{pickName}</strong>
+            {confidenceLabel ? <> · <strong>{confidenceLabel}</strong></> : null}
           </p>
-          {isOpen && (
-            <button className="btn-ghost text-sm w-full justify-center mb-5" onClick={onRemind}>
-              <CalendarPlus size={15} /> Remind me at the close
-            </button>
-          )}
+          <p
+            className="text-sm mb-3"
+            style={{
+              color:
+                quizCorrect === undefined ? "var(--color-muted)" : quizCorrect ? "var(--color-success)" : "var(--color-error)",
+            }}
+          >
+            {quizCorrect === undefined
+              ? quizAnswered ? "Reading check: answered" : "Reading check: not yet answered"
+              : quizCorrect ? "Reading check: correct ✓" : "Reading check: incorrect ✗"}
+          </p>
+          {/* In the visitor's own time, with the day named: "4pm New York time"
+              told nobody when to come back. */}
+          <p className="text-sm mb-4 font-semibold" style={{ color: "var(--color-foreground)" }}>
+            {resultLine(gameDate)}
+          </p>
         </>
       )}
 
+      {/* The account ask comes first: on a phone it used to sit below the
+          screen, under the calendar reminder (2026-12-08). */}
       <div className="pt-5 border-t" style={{ borderColor: "var(--color-border)" }}>
         <p className="font-semibold mb-3" style={{ color: "var(--color-foreground)" }}>
           Make it count with a free account
         </p>
-        <AccountBenefits />
         <div className="mb-3">
           <CreateAccountButton label={isOpen ? "Create a free account" : "Create a free account for tomorrow's game"} />
         </div>
+        <AccountBenefits />
         <p className="text-xs mb-4" style={{ color: "var(--color-subtle)" }}>{NO_CATCH}</p>
         {canAnswerQuiz && (
           <button className="btn-ghost text-sm w-full justify-center mb-2" onClick={onAnswerQuiz}>
             Answer the research question first
+          </button>
+        )}
+        {!published && isOpen && (
+          <button className="btn-ghost text-sm w-full justify-center mb-3" onClick={onRemind}>
+            <CalendarPlus size={15} /> Remind me at the close
           </button>
         )}
         <p className="text-sm" style={{ color: "var(--color-muted)" }}>
@@ -1839,6 +2166,7 @@ function LastGuestPickCard({ pick }: { pick: GuestPick }) {
  * what settles at the close. Weights come from SCORE_WEIGHTS, never typed here.
  */
 function YourDayCard({
+  guest = false,
   companyAName,
   companyBName,
   finalSide,
@@ -1847,6 +2175,8 @@ function YourDayCard({
   confidence,
   quiz,
 }: {
+  /** A signed-out visitor: the points are theirs to keep once they create an account. */
+  guest?: boolean;
   companyAName: string;
   companyBName: string;
   finalSide: "A" | "B" | null;
@@ -1887,7 +2217,7 @@ function YourDayCard({
       <p className="mb-2">
         Reading check:{" "}
         {quiz === "correct" ? (
-          <strong style={strong}>correct ✓ ({SCORE_WEIGHTS.check} banked)</strong>
+          <strong style={strong}>correct ✓ ({SCORE_WEIGHTS.check} {guest ? "points" : "banked"})</strong>
         ) : quiz === "incorrect" ? (
           <strong style={strong}>incorrect ✗ (0)</strong>
         ) : quiz === "answered" ? (
@@ -1896,16 +2226,31 @@ function YourDayCard({
           <strong style={strong}>not yet answered</strong>
         )}
       </p>
-      <p className="mb-2">
-        <strong style={strong}>Banked before the open:</strong> {banked} of {SCORE_WEIGHTS.reason + SCORE_WEIGHTS.check}{" "}
-        <span className="text-xs" style={{ color: "var(--color-subtle)" }}>(final marking at the close)</span>
-      </p>
-      <p className="mb-2">
-        <strong style={strong}>Settles at the close:</strong> the call ({SCORE_WEIGHTS.call}) and your confidence ({SCORE_WEIGHTS.conf})
-      </p>
-      <p className="text-xs" style={{ color: "var(--color-subtle)" }}>
-        How today is scored: {SCORE_WEIGHTS.call} / {SCORE_WEIGHTS.reason} / {SCORE_WEIGHTS.conf} / {SCORE_WEIGHTS.check}
-      </p>
+      {guest ? (
+        // "Banked" implies an account that holds them. For a visitor the points
+        // are theirs to keep, so say that instead (decision 3, 2026-12-12).
+        <>
+          <p className="mb-2">
+            <strong style={strong}>Settles at the close:</strong> the call ({SCORE_WEIGHTS.call}) and your confidence ({SCORE_WEIGHTS.conf})
+          </p>
+          <p style={{ color: "var(--color-foreground)" }}>
+            You've earned {banked} of a possible {SCORE_WEIGHTS.reason + SCORE_WEIGHTS.check} points so far. Create a free account to keep them.
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="mb-2">
+            <strong style={strong}>Banked before the open:</strong> {banked} of {SCORE_WEIGHTS.reason + SCORE_WEIGHTS.check}{" "}
+            <span className="text-xs" style={{ color: "var(--color-subtle)" }}>(final marking at the close)</span>
+          </p>
+          <p className="mb-2">
+            <strong style={strong}>Settles at the close:</strong> the call ({SCORE_WEIGHTS.call}) and your confidence ({SCORE_WEIGHTS.conf})
+          </p>
+          <p className="text-xs" style={{ color: "var(--color-subtle)" }}>
+            How today is scored: {SCORE_WEIGHTS.call} / {SCORE_WEIGHTS.reason} / {SCORE_WEIGHTS.conf} / {SCORE_WEIGHTS.check}
+          </p>
+        </>
+      )}
     </div>
   );
 }

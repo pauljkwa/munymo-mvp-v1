@@ -1,16 +1,22 @@
 import { trpc } from "@/lib/trpc";
 import { UNAUTHED_ERR_MSG } from "@shared/const";
 import { ClerkProvider } from "@clerk/clerk-react";
+import { currentPlatform } from "@/lib/platform";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { httpBatchLink, TRPCClientError } from "@trpc/client";
 import { getQueryKey } from "@trpc/react-query";
 import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
+import { initInstallPrompt } from "./lib/installPrompt";
 import "./index.css";
 
 // Production build — uses VITE_CLERK_PUBLISHABLE_KEY from environment
 const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string;
+
+// Chrome fires beforeinstallprompt once, early; listen before React renders so
+// the home screen card can use it later (client/src/lib/installPrompt.ts).
+initInstallPrompt();
 
 const queryClient = new QueryClient();
 
@@ -89,8 +95,8 @@ const trpcClient = trpc.createClient({
 const clerkLocalization = {
   signUp: {
     start: {
-      title: "Join the Munymo founding beta",
-      subtitle: "Free to play — your join date is recorded from day one",
+      title: "Create your free account",
+      subtitle: "Free, with no card and no catch.",
     },
   },
   signIn: {
@@ -101,8 +107,21 @@ const clerkLocalization = {
   },
 };
 
+// Inside Facebook, Instagram and similar in-app browsers Google refuses to
+// sign people in, so the Google button there is a dead end. Hide it and leave
+// the emailed code, which works in the same page and saves a guest's pick.
+const clerkAppearance =
+  currentPlatform() === "in-app"
+    ? { elements: { socialButtonsRoot: { display: "none" }, dividerRow: { display: "none" } } }
+    : undefined;
+
 createRoot(document.getElementById("root")!).render(
-  <ClerkProvider publishableKey={PUBLISHABLE_KEY} afterSignOutUrl="/" localization={clerkLocalization}>
+  <ClerkProvider
+    publishableKey={PUBLISHABLE_KEY}
+    afterSignOutUrl="/"
+    localization={clerkLocalization}
+    appearance={clerkAppearance}
+  >
     <trpc.Provider client={trpcClient} queryClient={queryClient}>
       <QueryClientProvider client={queryClient}>
         <App />

@@ -9,7 +9,15 @@ export type AnalyticsEvent =
   | "guest_gut_pick"
   | "guest_final_pick"
   | "guest_ask_shown"
-  | "guest_converted";
+  | "guest_converted"
+  | "push_prompt_shown"
+  | "push_enabled"
+  | "push_blocked"
+  | "install_card_shown"
+  | "install_accepted"
+  | "install_dismissed"
+  | "ios_sheet_opened"
+  | "standalone_first_open";
 
 export function trackEvent(name: AnalyticsEvent, params?: Record<string, string | number>): void {
   try {

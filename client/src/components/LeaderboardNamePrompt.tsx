@@ -19,7 +19,7 @@ export default function LeaderboardNamePrompt({ gameId, className = "" }: { game
   const utils = trpc.useUtils();
   const { data: profile } = trpc.dashboard.getProfile.useQuery(undefined, { enabled: isAuthenticated });
   const { data: score } = trpc.scores.getMyScoreForGame.useQuery({ gameId }, { enabled: isAuthenticated });
-  const [editing, setEditing] = useState(false);
+  const [wantsEdit, setWantsEdit] = useState(false);
   const [name, setName] = useState("");
 
   const save = trpc.dashboard.updateDisplayName.useMutation({
@@ -32,6 +32,11 @@ export default function LeaderboardNamePrompt({ gameId, className = "" }: { game
 
   if (!isAuthenticated || !profile || profile.displayName || !score) return null;
   const shownAs = profile.publicName ?? "Player";
+  // An email-code account has no name from Clerk, so it is stored as the
+  // "Player" fallback. Keeping that would put an anonymous "Player" on the
+  // leaderboard, so there is no [Keep it]: the box opens straight away.
+  const needsName = shownAs === "Player";
+  const editing = needsName || wantsEdit;
 
   return (
     <div className={`card-glass p-5 ${className}`} style={{ borderColor: "var(--color-brand)" }}>
@@ -39,8 +44,16 @@ export default function LeaderboardNamePrompt({ gameId, className = "" }: { game
         <Trophy size={20} className="shrink-0 mt-0.5" style={{ color: "var(--color-brand)" }} />
         <div className="flex-1 min-w-0">
           <p className="text-sm" style={{ color: "var(--color-foreground)" }}>
-            You scored <strong>{score.totalScore}</strong> and you're on the leaderboard as{" "}
-            <strong>{shownAs}</strong>.
+            {needsName ? (
+              <>
+                You scored <strong>{score.totalScore}</strong>. What name should the leaderboard show?
+              </>
+            ) : (
+              <>
+                You scored <strong>{score.totalScore}</strong> and you're on the leaderboard as{" "}
+                <strong>{shownAs}</strong>.
+              </>
+            )}
           </p>
 
           {editing ? (
@@ -79,7 +92,7 @@ export default function LeaderboardNamePrompt({ gameId, className = "" }: { game
                 className="btn-ghost text-sm py-2 px-4"
                 onClick={() => {
                   setName(shownAs);
-                  setEditing(true);
+                  setWantsEdit(true);
                 }}
               >
                 Change name

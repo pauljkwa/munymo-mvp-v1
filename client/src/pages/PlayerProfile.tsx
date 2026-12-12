@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import { NotificationSettings } from "@/components/NotificationSettings";
+import { InstallCard } from "@/components/InstallCard";
 import { ReferralQrCard } from "@/components/ReferralQrCard";
 
 // ─── Section Wrapper ──────────────────────────────────────────────────────────
@@ -325,6 +326,9 @@ export default function PlayerProfile() {
               style={{ background: "var(--color-surface)" }}
             >
               <NotificationSettings />
+              {/* Always available here, whatever was dismissed on the result page.
+                  Renders nothing on desktop, in-app browsers and the installed app. */}
+              <InstallCard ignoreDismissal className="mt-4" />
             </div>
           </div>
         </Section>

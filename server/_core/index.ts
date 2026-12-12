@@ -15,6 +15,7 @@ import { registerTesterAgent } from "./testerAgent";
 import { registerCurationAgent } from "./curationAgent";
 import { autoSubmitLockedPicksHandler, runLockoutSweep } from "../autoSubmitHandler";
 import { registerReferralRoutes } from "../referral";
+import { registerGuestFunnelRoute } from "../guestFunnel";
 import { registerStorageProxy } from "./storageProxy";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
@@ -60,6 +61,7 @@ async function startServer() {
   registerTesterAgent(app);
   registerCurationAgent(app);
   registerReferralRoutes(app);
+  registerGuestFunnelRoute(app);
   app.post("/api/scheduled/auto-submit-locked-picks", autoSubmitLockedPicksHandler);
   // tRPC API. robots.txt lets Google fetch it (pages need it to render), so
   // mark every response noindex — JSON data URLs must never show in results.

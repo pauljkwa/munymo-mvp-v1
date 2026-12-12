@@ -14,6 +14,7 @@ import {
   settleFromPrices,
 } from "./scoring";
 import { hashEndpoint } from "./push";
+import { claimPushTest } from "./pushTestLimit";
 import { buildUnsubscribeUrl } from "./unsubscribe";
 import {
   broadcastEmail,
@@ -111,8 +112,14 @@ import {
   getOwnerPlayerRows,
   getPickActivityByUser,
   getPushSubscriptionUserIds,
+  getIosPushUserIds,
   countPicksForGame,
   countEnrolledReferralCodes,
+  getChannelCodeRows,
+  getGuestFunnelRows,
+  getReferralCodeLabels,
+  getChannelSignups,
+  getPickGamesForUsers,
   countReferralEventsSince,
   countLessonsCompletedSince,
   countPracticePicksSince,
@@ -126,7 +133,18 @@ import {
 import { ALL_LESSON_IDS } from "@shared/lessonIds";
 import { aiCostByMonth, groupVendorCosts, monthKey, summarizeTurns } from "@shared/aiUsage";
 import { vendorCostInputSchema } from "@shared/vendorCostSchema";
-import { etDateString, nextCronOccurrences, summarizePipeline, summarizePlayers } from "@shared/ownerDashboard";
+import {
+  CHANNEL_LABEL_MAX,
+  CHANNEL_LABEL_MIN,
+  etDateString,
+  nextCronOccurrences,
+  normalizeChannelLabel,
+  summarizeChannels,
+  summarizePipeline,
+  summarizePlayers,
+} from "@shared/ownerDashboard";
+import { buildReferralUrl, createChannelCode } from "./referral";
+import { summarizeGuestFunnel } from "@shared/guestFunnel";
 import { pingIndexNow } from "./_core/indexNow";
 import { archivePath } from "@shared/slugs";
 import { closeCallText, isDeadHeat, marginText } from "@shared/settlement";
@@ -485,6 +503,162 @@ const scoresRouter = router({
 // ─── Practice Router (archived games) ─────────────────────────────────────────
 
 /**
+ * Scores one finished practice play. Shared by the signed-in flow (which stores
+ * the result on the practice row) and guest practice (which stores nothing).
+ */
+async function scorePracticePlay(
+  game: NonNullable<Awaited<ReturnType<typeof getGameById>>>,
+  pick: {
+    finalSelection: "A" | "B";
+    reasonMetric?: string | null;
+    reasonSide?: "A" | "B" | null;
+    confidence?: "tossup" | "leaning" | "confident" | null;
+  },
+  answer: string,
+  answerTimeMs: number | null
+) {
+  const question = await getValidationQuestion(game.id);
+  const isV2 = !!(game.highlightedMetrics && game.highlightedMetrics.length > 0);
+  // A dead heat credits every pick, in practice as in the live game.
+  const practiceWinner = isDeadHeat(game) ? pick.finalSelection : game.winner!;
+  const dayKind =
+    game.dayKind ??
+    (game.companyAPerf != null && game.companyBPerf != null
+      ? classifyDay(Number(game.companyAPerf), Number(game.companyBPerf))
+      : null);
+  const margin =
+    game.companyAPerf != null && game.companyBPerf != null
+      ? Math.abs(Number(game.companyAPerf) - Number(game.companyBPerf))
+      : null;
+
+  let breakdown: {
+    predictionScore: number;
+    reasonScore: number | null;
+    confidenceScore: number | null;
+    validationScore: number;
+    totalScore: number;
+  };
+  if (isV2) {
+    // v2 plays always carry reason/confidence (submitFinal enforces it).
+    const research = await getResearchByGameId(game.id);
+    const rows = (research?.metricsSnapshot ?? research?.researchMetrics ?? []) as MetricRow[];
+    breakdown = scorePracticeV2({
+      finalSelection: pick.finalSelection,
+      winner: practiceWinner,
+      reasonMetric: pick.reasonMetric ?? null,
+      reasonSide: pick.reasonSide ?? null,
+      confidence: pick.confidence ?? null,
+      validationAnswer: answer,
+      correctAnswer: question?.correctAnswer ?? "",
+      metricRows: rows,
+      tickerA: game.companyATicker,
+      tickerB: game.companyBTicker,
+    });
+  } else {
+    const scored = calculateScore(
+      pick.finalSelection,
+      practiceWinner,
+      answer,
+      question?.correctAnswer ?? "",
+      answerTimeMs
+    );
+    breakdown = {
+      predictionScore: scored.predictionScore,
+      reasonScore: null,
+      confidenceScore: null,
+      validationScore: scored.validationScore,
+      totalScore: scored.dailyScore,
+    };
+  }
+  return { breakdown, isV2, dayKind, margin, question };
+}
+
+/** What a finished practice play reveals, signed in or not. */
+function practiceReveal(
+  game: NonNullable<Awaited<ReturnType<typeof getGameById>>>,
+  scored: Awaited<ReturnType<typeof scorePracticePlay>>
+) {
+  return {
+    ...scored.breakdown,
+    isV2: scored.isV2,
+    // legacy field kept for the old client result card
+    dailyScore: scored.breakdown.totalScore,
+    dayKind: scored.dayKind,
+    margin: scored.margin,
+    winner: game.winner!,
+    correctAnswer: scored.question?.correctAnswer ?? null,
+    companyAPerf: game.companyAPerf,
+    companyBPerf: game.companyBPerf,
+    closeCallNote: closeCallText(game),
+    marginText: marginText(game),
+    gameDate: game.gameDate,
+  };
+}
+
+/**
+ * How many of the newest archived games guest practice leaves out. The /game
+ * page shows a signed-out visitor "Yesterday's result", so the most recent
+ * matchups are ones whose answer they may have just seen.
+ */
+const GUEST_PRACTICE_SKIP_NEWEST = 2;
+const GUEST_PRACTICE_LIST_SIZE = 6;
+
+/**
+ * One archived game for practice, with everything that gives away the result
+ * withheld until `finished`.
+ */
+async function blindPracticePayload(
+  game: NonNullable<Awaited<ReturnType<typeof getGameById>>>,
+  finished: boolean
+) {
+  const research = await getResearchByGameId(game.id);
+  return {
+    id: game.id,
+    companyAName: game.companyAName,
+    companyATicker: game.companyATicker,
+    companyBName: game.companyBName,
+    companyBTicker: game.companyBTicker,
+    sector: game.sector,
+    pairingRationale: game.pairingRationale,
+    // Summary AND full analysis, as separate fields — practice has to give
+    // the player the same basis for a decision as the live game does, or
+    // it isn't rehearsing the real thing. Snapshot is preferred over the
+    // live row: it's the copy frozen at publish time, so an archived game
+    // shows the research as it stood on the day.
+    researchSummary: research?.researchSummary ?? null,
+    researchContent: research?.researchSnapshot ?? research?.content ?? null,
+    researchMetrics: research?.metricsSnapshot ?? research?.researchMetrics ?? null,
+    // Scoring v2: non-null means this practice play uses the v2 flow.
+    highlightedMetrics: game.highlightedMetrics ?? null,
+    // Day kind derives from the perfs but is only a label ("coin_toss" /
+    // "clear" / "decisive"); withheld until finished like the perfs.
+    dayKind: finished
+      ? game.dayKind ??
+        (game.companyAPerf != null && game.companyBPerf != null
+          ? classifyDay(Number(game.companyAPerf), Number(game.companyBPerf))
+          : null)
+      : null,
+    // Frozen daily candles ending the day BEFORE the game — see
+    // truncateCandlesBeforeGameDate. Null for games published before chart
+    // snapshotting existed, or where capture failed; the UI hides the chart
+    // buttons rather than falling back to LIVE prices, which would show
+    // today's market and give away the result.
+    chartSnapshot: research?.chartSnapshot ?? null,
+
+    // Withheld until finished — each of these gives away the result, and
+    // the date makes it searchable.
+    gameDate: finished ? game.gameDate : null,
+    winner: finished ? game.winner : null,
+    companyAPerf: finished ? game.companyAPerf : null,
+    companyBPerf: finished ? game.companyBPerf : null,
+    sourceUrl: finished ? game.sourceUrl : null,
+    sourceTitle: finished ? game.sourceTitle : null,
+    sourcePublisher: finished ? game.sourcePublisher : null,
+
+  };
+}
+
+/**
  * Practising archived games. Completely separate from the live game routers,
  * and from `player_picks`, so practice can never reach the ranked leaderboard,
  * streaks, or daily_scores.
@@ -519,54 +693,68 @@ const practiceRouter = router({
       }
 
       const pick = await getPracticePick(ctx.user.id, input.gameId);
-      const finished = Boolean(pick?.completedAt);
-      const research = await getResearchByGameId(input.gameId);
+      return { ...(await blindPracticePayload(game, Boolean(pick?.completedAt))), pick: pick ?? null };
+    }),
 
-      return {
-        id: game.id,
-        companyAName: game.companyAName,
-        companyATicker: game.companyATicker,
-        companyBName: game.companyBName,
-        companyBTicker: game.companyBTicker,
-        sector: game.sector,
-        pairingRationale: game.pairingRationale,
-        // Summary AND full analysis, as separate fields — practice has to give
-        // the player the same basis for a decision as the live game does, or
-        // it isn't rehearsing the real thing. Snapshot is preferred over the
-        // live row: it's the copy frozen at publish time, so an archived game
-        // shows the research as it stood on the day.
-        researchSummary: research?.researchSummary ?? null,
-        researchContent: research?.researchSnapshot ?? research?.content ?? null,
-        researchMetrics: research?.metricsSnapshot ?? research?.researchMetrics ?? null,
-        // Scoring v2: non-null means this practice play uses the v2 flow.
-        highlightedMetrics: game.highlightedMetrics ?? null,
-        // Day kind derives from the perfs but is only a label ("coin_toss" /
-        // "clear" / "decisive"); withheld until finished like the perfs.
-        dayKind: finished
-          ? game.dayKind ??
-            (game.companyAPerf != null && game.companyBPerf != null
-              ? classifyDay(Number(game.companyAPerf), Number(game.companyBPerf))
-              : null)
-          : null,
-        // Frozen daily candles ending the day BEFORE the game — see
-        // truncateCandlesBeforeGameDate. Null for games published before chart
-        // snapshotting existed, or where capture failed; the UI hides the chart
-        // buttons rather than falling back to LIVE prices, which would show
-        // today's market and give away the result.
-        chartSnapshot: research?.chartSnapshot ?? null,
+  /**
+   * Guest practice (2026-12-08): a signed-out visitor plays a past matchup end
+   * to end and is scored at once. Nothing is stored. The same blind payload as
+   * the signed-in game; the outcome only comes back from guestScore.
+   */
+  guestAvailable: publicProcedure.query(async () => {
+    const games = await getAvailablePracticeGames(0, GUEST_PRACTICE_SKIP_NEWEST + GUEST_PRACTICE_LIST_SIZE);
+    return { games: games.slice(GUEST_PRACTICE_SKIP_NEWEST) };
+  }),
 
-        // Withheld until finished — each of these gives away the result, and
-        // the date makes it searchable.
-        gameDate: finished ? game.gameDate : null,
-        winner: finished ? game.winner : null,
-        companyAPerf: finished ? game.companyAPerf : null,
-        companyBPerf: finished ? game.companyBPerf : null,
-        sourceUrl: finished ? game.sourceUrl : null,
-        sourceTitle: finished ? game.sourceTitle : null,
-        sourcePublisher: finished ? game.sourcePublisher : null,
+  guestGame: publicProcedure
+    .input(z.object({ gameId: z.number() }))
+    .query(async ({ input }) => {
+      const game = await getGameById(input.gameId);
+      if (!game || game.status !== "result_published") {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Not an archived game" });
+      }
+      return { ...(await blindPracticePayload(game, false)), pick: null };
+    }),
 
-        pick: pick ?? null,
-      };
+  guestScore: publicProcedure
+    .input(
+      z.object({
+        gameId: z.number(),
+        selection: z.enum(["A", "B"]),
+        reasonMetric: z.string().max(64).optional(),
+        reasonSide: z.enum(["A", "B"]).optional(),
+        confidence: z.enum(["tossup", "leaning", "confident"]).optional(),
+        answer: z.string().max(256),
+      })
+    )
+    .mutation(async ({ input }) => {
+      const game = await getGameById(input.gameId);
+      if (!game || game.status !== "result_published" || !game.winner) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Not a scoreable archived game" });
+      }
+      const highlighted = game.highlightedMetrics;
+      let reasonMetric: string | null = null;
+      if (highlighted && highlighted.length > 0) {
+        if (!input.reasonMetric || !input.reasonSide || !input.confidence) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Pick your reason and your confidence first" });
+        }
+        reasonMetric = highlighted.find((m) => m.toLowerCase() === input.reasonMetric!.trim().toLowerCase()) ?? null;
+        if (!reasonMetric) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Your reason must be one of the highlighted metrics" });
+        }
+      }
+      const scored = await scorePracticePlay(
+        game,
+        {
+          finalSelection: input.selection,
+          reasonMetric,
+          reasonSide: input.reasonSide ?? null,
+          confidence: input.confidence ?? null,
+        },
+        input.answer,
+        null
+      );
+      return practiceReveal(game, scored);
     }),
 
   submitGut: protectedProcedure
@@ -663,60 +851,17 @@ const practiceRouter = router({
         throw new TRPCError({ code: "CONFLICT", message: "Already practised this game" });
       }
 
-      const question = await getValidationQuestion(input.gameId);
-      const isV2 = !!(game.highlightedMetrics && game.highlightedMetrics.length > 0);
-      // A dead heat credits every pick, in practice as in the live game.
-      const practiceWinner = isDeadHeat(game) ? pick.finalSelection : game.winner;
-      const dayKind =
-        game.dayKind ??
-        (game.companyAPerf != null && game.companyBPerf != null
-          ? classifyDay(Number(game.companyAPerf), Number(game.companyBPerf))
-          : null);
-      const margin =
-        game.companyAPerf != null && game.companyBPerf != null
-          ? Math.abs(Number(game.companyAPerf) - Number(game.companyBPerf))
-          : null;
-
-      let breakdown: {
-        predictionScore: number;
-        reasonScore: number | null;
-        confidenceScore: number | null;
-        validationScore: number;
-        totalScore: number;
-      };
-      if (isV2) {
-        // v2 plays always carry reason/confidence (submitFinal enforces it).
-        const research = await getResearchByGameId(input.gameId);
-        const rows = (research?.metricsSnapshot ?? research?.researchMetrics ?? []) as MetricRow[];
-        const s2 = scorePracticeV2({
+      const { breakdown, isV2, dayKind, margin, question } = await scorePracticePlay(
+        game,
+        {
           finalSelection: pick.finalSelection,
-          winner: practiceWinner,
           reasonMetric: pick.reasonMetric,
           reasonSide: pick.reasonSide,
           confidence: pick.confidence,
-          validationAnswer: input.answer,
-          correctAnswer: question?.correctAnswer ?? "",
-          metricRows: rows,
-          tickerA: game.companyATicker,
-          tickerB: game.companyBTicker,
-        });
-        breakdown = s2;
-      } else {
-        const scored = calculateScore(
-          pick.finalSelection,
-          practiceWinner,
-          input.answer,
-          question?.correctAnswer ?? "",
-          input.answerTimeMs ?? null
-        );
-        breakdown = {
-          predictionScore: scored.predictionScore,
-          reasonScore: null,
-          confidenceScore: null,
-          validationScore: scored.validationScore,
-          totalScore: scored.dailyScore,
-        };
-      }
+        },
+        input.answer,
+        input.answerTimeMs ?? null
+      );
 
       await upsertPracticePick(ctx.user.id, input.gameId, {
         validationAnswer: input.answer,
@@ -729,21 +874,7 @@ const practiceRouter = router({
         completedAt: new Date(),
       });
 
-      return {
-        ...breakdown,
-        isV2,
-        // legacy field kept for the old client result card
-        dailyScore: breakdown.totalScore,
-        dayKind,
-        margin,
-        winner: game.winner,
-        correctAnswer: question?.correctAnswer ?? null,
-        companyAPerf: game.companyAPerf,
-        companyBPerf: game.companyBPerf,
-        closeCallNote: closeCallText(game),
-        marginText: marginText(game),
-        gameDate: game.gameDate,
-      };
+      return practiceReveal(game, { breakdown, isV2, dayKind, margin, question });
     }),
 
   /**
@@ -1345,6 +1476,43 @@ const ownerCostsRouter = router({
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Recruitment channel links with their funnel numbers, newest first. */
+async function listChannelEntries() {
+  const channels = await getChannelCodeRows();
+  const signups = await getChannelSignups(channels.map((c) => c.id));
+  const picks = await getPickGamesForUsers(Array.from(new Set(signups.map((s) => s.userId))));
+  return summarizeChannels({ channels, signups, picks, now: new Date() }).map((c) => ({
+    ...c,
+    url: buildReferralUrl(c.code),
+  }));
+}
+
+/** Beta recruitment: one tracked link per place the owner posts. */
+const ownerChannelsRouter = router({
+  list: ownerProcedure.query(() => listChannelEntries()),
+
+  create: ownerProcedure
+    .input(z.object({ label: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const label = normalizeChannelLabel(input.label);
+      if (!label) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `Name must be ${CHANNEL_LABEL_MIN} to ${CHANNEL_LABEL_MAX} characters`,
+        });
+      }
+      const existing = await getChannelCodeRows();
+      if (existing.some((c) => (c.label ?? "").trim().toLowerCase() === label.toLowerCase())) {
+        throw new TRPCError({ code: "CONFLICT", message: "A link with that name already exists" });
+      }
+      const row = await createChannelCode(label);
+      await writeAuditLog(ctx.user.id, "channel_link_create", "referral_code", row.id, label);
+      const entry = (await listChannelEntries()).find((c) => c.code === row.code);
+      if (!entry) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Link created but could not be read back" });
+      return entry;
+    }),
+});
+
 /**
  * Owner dashboard (references/owner-dashboard-spec.md §4 and §6). `whoami` is a
  * plain protectedProcedure on purpose: the dash app shows a signed-in non-owner
@@ -1441,6 +1609,18 @@ const ownerRouter = router({
   }),
 
   costs: ownerCostsRouter,
+
+  channels: ownerChannelsRouter,
+
+  /**
+   * Signed-out visitors by step over the last 30 days, overall and per invite
+   * or channel link. Read-only; empty until migration 0024 is applied.
+   */
+  guestFunnel: ownerProcedure.query(async () => {
+    const rows = await getGuestFunnelRows(new Date(Date.now() - 30 * DAY_MS));
+    const codes = Array.from(new Set(rows.flatMap((r) => (r.refCode ? [r.refCode] : []))));
+    return summarizeGuestFunnel(rows, await getReferralCodeLabels(codes));
+  }),
 });
 
 const adminRouter = router({
@@ -1848,6 +2028,7 @@ const adminRouter = router({
       try {
         const allUsers = await getAllUsers();
         const userMap = new Map(allUsers.map((u) => [u.id, u]));
+        const iosPushIds = await getIosPushUserIds();
         let emailsSent = 0;
         let emailsFailed = 0;
         for (const scored of scoredPicks) {
@@ -1869,6 +2050,7 @@ const adminRouter = router({
             resultCommentary: input.resultCommentary,
             closeCallNote,
             gameDate: game.gameDate,
+            onIphone: iosPushIds.has(user.id),
           });
           const result = await import("./email").then((m) =>
             m.sendEmail({ to: user.email!, subject, html, unsubscribeUrl: buildUnsubscribeUrl(user.id) })
@@ -2249,6 +2431,7 @@ const adminRouter = router({
 
         try {
           const scoredMap = new Map(scoredPicks.map((s) => [s.userId, s]));
+          const iosPushIds = await getIosPushUserIds();
           // Build next-game teaser data from the resolved game — whichever of
           // the three paths above produced it (activated staged / freshly
           // created / kept pre-existing), never a discarded proposal.
@@ -2311,6 +2494,7 @@ const adminRouter = router({
                 gameDate: game.gameDate,
                 resultMagicLink,
                 magicLink: playMagicLink,
+                onIphone: iosPushIds.has(user.id),
               }));
             } else {
               // User didn't play — send re-engagement email with result + next game teaser
@@ -2850,6 +3034,24 @@ const pushRouter = router({
     // subscription is plumbing that browsers lose on their own. The client
     // uses this to quietly re-create a subscription that has gone missing.
     return { subscribed: subs.length > 0, count: subs.length, optIn: ctx.user.pushOptIn !== false };
+  }),
+
+  /**
+   * The "Notifications are on" test, sent right after a player turns push on so
+   * they see what it will look like. Goes only to the caller; one per minute,
+   * and when limited it returns quietly rather than erroring (the client fires
+   * it without waiting).
+   */
+  sendTest: protectedProcedure.mutation(async ({ ctx }) => {
+    if (!claimPushTest(ctx.user.id)) return { sent: false as const, limited: true as const };
+    const { sendPushToUsers } = await import("./push");
+    const result = await sendPushToUsers([ctx.user.id], {
+      title: "Notifications are on",
+      body: "Your result will arrive like this.",
+      url: "/game",
+      tag: "munymo-test",
+    });
+    return { sent: result.sent > 0, limited: false as const };
   }),
 
   /** VAPID public key — needed by the browser to subscribe */

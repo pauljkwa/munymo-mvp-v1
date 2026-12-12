@@ -8,6 +8,10 @@ import MunymoLogo from "@/components/MunymoLogo";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import MarketVote from "@/components/MarketVote";
 import { SCORE_WEIGHTS } from "@shared/const";
+import { displayCompanyName } from "@shared/companyName";
+import { gameDayLabel } from "@/lib/calendar";
+import { listGuestPicks } from "@/lib/guestPick";
+import { trackGuestStep } from "@/lib/funnel";
 import {
   Accordion,
   AccordionContent,
@@ -35,6 +39,7 @@ import {
   Zap,
   Gift,
   Loader2,
+  Lightbulb,
 } from "lucide-react";
 
 /**
@@ -57,35 +62,6 @@ function HeroMatchupLoading() {
         <p className="text-sm" style={{ color: "var(--color-subtle)" }}>
           Loading today's matchup…
         </p>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Shown only when loading has finished and there is genuinely no live game
- * (rare — normally only between a game closing and the next one publishing).
- */
-function HeroMatchupUnavailable() {
-  return (
-    <div className="w-full max-w-sm mx-auto">
-      <p
-        className="text-xs font-bold uppercase tracking-widest mb-5"
-        style={{ color: "var(--color-subtle)" }}
-      >
-        Today's Matchup
-      </p>
-      <div className="card-glass p-6 shadow-card flex flex-col items-center justify-center gap-3 min-h-[220px] text-center">
-        <Trophy size={24} style={{ color: "var(--color-brand)" }} />
-        <p className="text-sm font-medium" style={{ color: "var(--color-foreground)" }}>
-          The next matchup is being prepared.
-        </p>
-        <p className="text-xs" style={{ color: "var(--color-subtle)" }}>
-          A new game goes live every US trading day.
-        </p>
-        <Link href="/demo" className="btn-ghost text-xs px-4 py-2 mt-1">
-          See how the game works
-        </Link>
       </div>
     </div>
   );
@@ -178,8 +154,29 @@ export default function Home() {
     try { sessionStorage.setItem("munymo_beta_banner_dismissed", "1"); } catch { /* ignore */ }
   }
 
-  // Admins always see the banner and beta section — never dismissed, never hidden
-  const showBanner = isAdmin || !bannerDismissed;
+  // The beta banner is a second ask competing with the matchup, so a brand-new
+  // visitor doesn't see it (first-visit spec, 2026-12-12). It returns once
+  // someone has signed in or made a guest pick. Admins always see it.
+  const [hasGuestPick] = useState(() => {
+    try { return listGuestPicks().length > 0; } catch { return false; }
+  });
+  const showBanner = isAdmin || (!bannerDismissed && (likelyAuthenticated || hasGuestPick));
+
+  // The matchup tiles only make sense for an open game; a locked or published
+  // one falls back to a past matchup (guests can play those right away).
+  const gameOpen = Boolean(todayGame) && todayGame?.status === "active";
+  const day = gameDayLabel(todayGame?.lockoutAt);
+
+  // The page's one h1 (SEO, 2026-07-24 keyword work). Defined once so the
+  // signed-in and signed-out layouts can't drift into two headings.
+  const pageHeading = (
+    <h1
+      className="font-display font-bold mb-3"
+      style={{ color: "var(--color-foreground)", fontSize: "clamp(1.1rem, 2vw, 1.25rem)" }}
+    >
+      Introducing Munymo — the daily stock market prediction game.
+    </h1>
+  );
 
   return (
     <PublicLayout>
@@ -228,10 +225,14 @@ export default function Home() {
 
       {/* ══════════════════════════════════════════════════════════════════════
           SECTION 1 — HERO
+
+          First-visit spec 2026-12-12: a signed-out visitor's first phone screen
+          is the matchup itself. Six invited friends never signed up when the
+          page opened on a description of the game. Tapping a company opens
+          /game with it PRESELECTED; the gut pick is only saved when they
+          confirm there.
       ══════════════════════════════════════════════════════════════════════ */}
       <section className="relative overflow-hidden border-b" style={{ borderColor: "var(--color-border)" }}>
-
-        {/* Subtle radial glow behind hero */}
         <div
           className="pointer-events-none absolute inset-0"
           style={{
@@ -241,199 +242,110 @@ export default function Home() {
         />
 
         <div className="container relative">
-          <div className="grid lg:grid-cols-2 gap-0 min-h-[600px] items-center">
-
-            {/* ── Left: copy ── */}
-            <div className="flex flex-col justify-center py-16 lg:py-24 lg:pr-16">
-
-              {/* Eyebrow label */}
-              <div
-                className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest mb-6 w-fit animate-fade-up"
-                style={{
-                  background: "var(--color-brand-muted)",
-                  color: "var(--color-brand)",
-                  border: "1px solid oklch(0.35 0.10 160 / 0.2)",
-                }}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
-                {/* Tagline chosen by Paul 2026-10-05: "analysis" reads as
-                    education. Page titles keep "stock market game" for search. */}
-                <span className="sm:hidden">Daily Stock Analysis Game</span>
-                <span className="hidden sm:inline">The Free Daily Stock Analysis Game</span>
-              </div>
-
-              {/* Hook */}
-              <p
-                className="font-display italic mb-4 animate-fade-up"
-                style={{
-                  color: "var(--color-muted)",
-                  fontSize: "clamp(1.1rem, 2.5vw, 1.4rem)",
-                  animationDelay: "40ms",
-                }}
-              >
-                eeny meeny...
-              </p>
-
-              {/* Logo */}
-              <div className="mb-5 animate-fade-up" style={{ animationDelay: "80ms" }}>
-                <MunymoLogo height={52} />
-              </div>
-
-              {/* Introducing headline — the page's h1. Styled identically to
-                  the old p-tag; the heading level exists for search engines,
-                  which previously saw no h1 anywhere on the landing page. */}
-              <h1
-                className="font-display font-bold animate-fade-up mb-4"
-                style={{
-                  color: "var(--color-foreground)",
-                  fontSize: "clamp(1.1rem, 2vw, 1.25rem)",
-                  animationDelay: "110ms",
-                }}
-              >
-                Introducing Munymo — the daily stock market prediction game.
-              </h1>
-
-              {/* Body copy — single combined paragraph */}
-              <div
-                className="mb-8 animate-fade-up"
-                style={{ animationDelay: "150ms" }}
-              >
-                <p
-                  className="text-base leading-relaxed"
-                  style={{ color: "var(--color-muted)" }}
-                >
+          <div className="max-w-xl mx-auto py-8 sm:py-14 text-center">
+            {likelyAuthenticated ? (
+              <div className="animate-fade-up">
+                <div className="mb-5 flex justify-center">
+                  <MunymoLogo height={52} />
+                </div>
+                {pageHeading}
+                <p className="text-base leading-relaxed mb-8" style={{ color: "var(--color-muted)" }}>
                   Not a guessing game. A free daily stock market game built around one simple prediction: who will perform better today — Company A or Company B?
                 </p>
-              </div>
-
-              {/* CTA */}
-              <div
-                className="flex flex-col sm:flex-row gap-3 animate-fade-up"
-                style={{ animationDelay: "200ms" }}
-              >
-                {likelyAuthenticated ? (
+                <div className="flex flex-col sm:flex-row gap-3 justify-center">
                   <Link href="/game" className="btn-gold text-sm px-7 py-3">
                     Play Today's Game
                     <ArrowRight size={16} />
                   </Link>
-                ) : (
-                  // Straight into today's game: no account needed to play
-                  // (guest play, 2026-10-05). The ask comes after the pick.
-                  <Link href="/game" className="btn-gold text-sm px-7 py-3">
-                    Start Playing — It's Free
-                    <ArrowRight size={16} />
+                  <Link href="/demo" className="btn-ghost text-sm px-6 py-3">
+                    See How It Works
                   </Link>
-                )}
-                <Link href="/demo" className="btn-ghost text-sm px-6 py-3">
-                  See How It Works
-                </Link>
+                </div>
               </div>
-            </div>
-
-            {/* ── Right: interactive game card mockup ── */}
-            <div
-              className="hidden lg:flex flex-col justify-center items-center border-l py-24 pl-16"
-              style={{ borderColor: "var(--color-border)" }}
-            >
-              {todayGameLoading ? (
-                <HeroMatchupLoading />
-              ) : todayGame ? (
-                /* Live game card when a game is active */
-                <div className="w-full max-w-sm">
-                  <p
-                    className="text-xs font-bold uppercase tracking-widest mb-5"
-                    style={{ color: "var(--color-subtle)" }}
-                  >
-                    Today's Matchup
-                  </p>
-                  <div className="card-glass p-6 shadow-card">
-                    <div className="flex items-center justify-between gap-4 mb-5">
-                      <div className="flex-1 text-center">
-                        <div className="ticker-chip mb-2">{todayGame.companyATicker}</div>
-                        <p className="text-sm font-medium" style={{ color: "var(--color-foreground)" }}>
-                          {todayGame.companyAName}
-                        </p>
-                      </div>
-                      <div className="text-lg font-display font-bold px-3" style={{ color: "var(--color-subtle)" }}>
-                        vs
-                      </div>
-                      <div className="flex-1 text-center">
-                        <div className="ticker-chip mb-2">{todayGame.companyBTicker}</div>
-                        <p className="text-sm font-medium" style={{ color: "var(--color-foreground)" }}>
-                          {todayGame.companyBName}
-                        </p>
-                      </div>
-                    </div>
-                    {todayGame.sector && (
-                      <p
-                        className="text-xs text-center mb-5 pb-5"
-                        style={{ color: "var(--color-subtle)", borderBottom: "1px solid var(--color-border)" }}
+            ) : todayGameLoading ? (
+              <HeroMatchupLoading />
+            ) : todayGame && gameOpen ? (
+              <div className="animate-fade-up">
+                <p
+                  className="text-xs font-bold uppercase tracking-widest mb-3"
+                  style={{ color: "var(--color-subtle)" }}
+                >
+                  {day.possessive} matchup{todayGame.sector ? ` · ${todayGame.sector}` : ""}
+                </p>
+                <h2
+                  className="font-display mb-2"
+                  style={{ color: "var(--color-foreground)", fontSize: "clamp(1.6rem, 6vw, 2.2rem)", lineHeight: 1.15 }}
+                >
+                  Which will do better {day.word}?
+                </h2>
+                <p className="text-base mb-6" style={{ color: "var(--color-muted)" }}>
+                  Go with your gut. You'll see the research next.
+                </p>
+                <div className="grid gap-3 mb-4">
+                  {(["a", "b"] as const).map((side) => {
+                    const ticker = side === "a" ? todayGame.companyATicker : todayGame.companyBTicker;
+                    const name = side === "a" ? todayGame.companyAName : todayGame.companyBName;
+                    return (
+                      <Link
+                        key={side}
+                        href={`/game?pick=${side}`}
+                        onClick={() => trackGuestStep("landing_pick", todayGame.id)}
+                        className="card-glass flex items-center gap-4 px-5 py-4 text-left transition-all active:scale-[0.99]"
+                        style={{ minHeight: 76 }}
                       >
-                        Sector: {todayGame.sector}
-                      </p>
-                    )}
-                    <Link href="/game" className="btn-brand w-full justify-center text-sm">
-                      Make Your Pick
-                      <ArrowRight size={14} />
-                    </Link>
-                  </div>
+                        <span className="ticker-chip shrink-0">{ticker}</span>
+                        <span className="flex-1 font-semibold" style={{ color: "var(--color-foreground)" }}>
+                          {displayCompanyName(name)}
+                        </span>
+                        <ArrowRight size={18} style={{ color: "var(--color-brand)" }} />
+                      </Link>
+                    );
+                  })}
                 </div>
-              ) : (
-                <HeroMatchupUnavailable />
-              )}
-            </div>
-
-          </div>
-        </div>
-
-        {/* Mobile hero card — shown below copy on small screens.
-            Live matchup when a game is running (same as desktop), demo card otherwise. */}
-        <div className="lg:hidden container pb-12">
-          {todayGameLoading ? (
-            <HeroMatchupLoading />
-          ) : todayGame ? (
-            <div className="mx-auto max-w-sm">
-              <p
-                className="text-xs font-bold uppercase tracking-widest mb-4 text-center"
-                style={{ color: "var(--color-subtle)" }}
-              >
-                Today's Matchup
-              </p>
-              <div className="card-glass p-6 shadow-card">
-                <div className="flex items-center justify-between gap-4 mb-5">
-                  <div className="flex-1 text-center">
-                    <div className="ticker-chip mb-2">{todayGame.companyATicker}</div>
-                    <p className="text-sm font-medium" style={{ color: "var(--color-foreground)" }}>
-                      {todayGame.companyAName}
-                    </p>
-                  </div>
-                  <div className="text-lg font-display font-bold px-3" style={{ color: "var(--color-subtle)" }}>
-                    vs
-                  </div>
-                  <div className="flex-1 text-center">
-                    <div className="ticker-chip mb-2">{todayGame.companyBTicker}</div>
-                    <p className="text-sm font-medium" style={{ color: "var(--color-foreground)" }}>
-                      {todayGame.companyBName}
-                    </p>
-                  </div>
-                </div>
-                {todayGame.sector && (
-                  <p
-                    className="text-xs text-center mb-5 pb-5"
-                    style={{ color: "var(--color-subtle)", borderBottom: "1px solid var(--color-border)" }}
-                  >
-                    Sector: {todayGame.sector}
-                  </p>
-                )}
-                <Link href="/game" className="btn-brand w-full justify-center text-sm">
-                  Make Your Pick
-                  <ArrowRight size={14} />
+                <p className="text-sm mb-3" style={{ color: "var(--color-muted)" }}>
+                  Tap one to start. Free, 5 minutes, no account needed.
+                </p>
+                <Link href="/demo" className="text-sm font-semibold underline" style={{ color: "var(--color-brand)" }}>
+                  Watch the 90-second demo
                 </Link>
               </div>
-            </div>
-          ) : (
-            <HeroMatchupUnavailable />
-          )}
+            ) : (
+              /* No open game: one clear thing to do, which works right now. */
+              <div className="animate-fade-up">
+                <Trophy size={28} className="mx-auto mb-3" style={{ color: "var(--color-brand)" }} />
+                <h2 className="font-display mb-2" style={{ color: "var(--color-foreground)", fontSize: "clamp(1.4rem, 5vw, 1.9rem)" }}>
+                  {todayGame ? "Today's game has closed" : "The next matchup is being prepared"}
+                </h2>
+                <p className="text-base mb-6" style={{ color: "var(--color-muted)" }}>
+                  You don't have to wait. Play a past matchup and get your score straight away.
+                </p>
+                <Link href="/practice" className="btn-gold text-sm px-7 py-3">
+                  Play a past matchup now
+                  <ArrowRight size={16} />
+                </Link>
+                <div className="mt-3">
+                  <Link href="/demo" className="text-sm font-semibold underline" style={{ color: "var(--color-brand)" }}>
+                    Watch the 90-second demo
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            {/* What Munymo is, directly under the matchup. The page's one h1
+                (SEO, 2026-07-24 keyword work) lives here for signed-out
+                visitors; signed-in players have it in their own block above. */}
+            {!likelyAuthenticated && (
+              <div className="mt-10 pt-8 border-t" style={{ borderColor: "var(--color-border)" }}>
+                <div className="mb-4 flex justify-center">
+                  <MunymoLogo height={40} />
+                </div>
+                {pageHeading}
+                <p className="text-base leading-relaxed" style={{ color: "var(--color-muted)" }}>
+                  Not a guessing game. A free daily stock market game built around one simple prediction: who will perform better today — Company A or Company B?
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
@@ -445,7 +357,7 @@ export default function Home() {
           <div className="max-w-lg mb-14">
             <p className="section-label mb-3">How the Daily Game Works</p>
             <h2 className="font-display" style={{ color: "var(--color-foreground)" }}>
-              Four steps. Five minutes.
+              Five steps. Five minutes.
               <br />
               <span className="text-gradient-gold">One daily habit.</span>
             </h2>
@@ -455,35 +367,41 @@ export default function Home() {
           <div className="relative">
             {/* Connector line (desktop only) */}
             <div
-              className="hidden md:block absolute top-[2.2rem] left-[calc(12.5%+1.5rem)] right-[calc(12.5%+1.5rem)] h-px"
+              className="hidden md:block absolute top-[2.2rem] left-[calc(10%+1.5rem)] right-[calc(10%+1.5rem)] h-px"
               style={{ background: "var(--color-border)" }}
             />
 
-            <div className="grid md:grid-cols-4 gap-6 md:gap-8">
+            <div className="grid md:grid-cols-5 gap-6 md:gap-6">
               {[
                 {
                   icon: Brain,
                   step: "01",
-                  title: "Gut Pick",
+                  title: "Gut pick",
                   body: "Choose a winner before you see any data. Raw instinct only.",
                 },
                 {
                   icon: BookOpen,
                   step: "02",
-                  title: "Read the Research",
+                  title: "Read the research",
                   body: "Charts, financial metrics, and a plain-English brief researched fresh each day by Mo, Munymo's AI research agent, from live, credited sources.",
                 },
                 {
-                  icon: TrendingUp,
+                  icon: Lightbulb,
                   step: "03",
-                  title: "Reason, Pick + Check",
-                  body: "Name your reason, lock in your call and how sure you are, then answer one untimed question from the research.",
+                  title: "Your reason",
+                  body: "Name the highlighted metric behind your call and which company it favors.",
+                },
+                {
+                  icon: TrendingUp,
+                  step: "04",
+                  title: "Final pick",
+                  body: "Lock in your call and how sure you are.",
                 },
                 {
                   icon: Trophy,
-                  step: "04",
-                  title: "See the Result",
-                  body: "Score, community stats, and the Hindsight Spotlight lesson.",
+                  step: "05",
+                  title: "Reading check",
+                  body: "One untimed question from the research. After the close: your score, community stats and the Hindsight Spotlight lesson.",
                 },
               ].map((item, i) => (
                 <div

@@ -26,6 +26,24 @@ export function getClerkClient() {
   return _clerk;
 }
 
+/**
+ * The name stored for a brand-new account. With Clerk's name and username
+ * settings off (email-code sign-up), a player has neither, so this is "Player"
+ * and the leaderboard-name prompt asks for a real one. It never falls back to
+ * the email address: users.name feeds the public leaderboard, and a one-word
+ * value is shown unabbreviated there. A name or username that itself looks
+ * like an email address is treated as missing for the same reason.
+ */
+export function fallbackPlayerName(clerkUser: {
+  firstName?: string | null;
+  lastName?: string | null;
+  username?: string | null;
+}): string {
+  const full = [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ").trim();
+  const candidate = full || clerkUser.username?.trim() || "";
+  return candidate && !candidate.includes("@") ? candidate : "Player";
+}
+
 export async function createContext(
   opts: CreateExpressContextOptions
 ): Promise<TrpcContext> {
@@ -66,12 +84,7 @@ export async function createContext(
       if (clerk) {
         const clerkUser = await clerk.users.getUser(clerkUserId);
         const email = clerkUser.emailAddresses[0]?.emailAddress ?? null;
-        // Never fall back to the email address: users.name feeds the public
-        // leaderboard, and a one-word value is shown unabbreviated there.
-        const name =
-          [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ") ||
-          clerkUser.username ||
-          "Player";
+        const name = fallbackPlayerName(clerkUser);
         const loginMethod =
           clerkUser.externalAccounts[0]?.provider ?? "email";
 

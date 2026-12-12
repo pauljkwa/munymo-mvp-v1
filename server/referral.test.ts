@@ -9,6 +9,7 @@ import {
   renderReferralQrSvg,
   renderReferralQrPng,
   decideAttribution,
+  referralRedirectTarget,
 } from "./referral";
 
 describe("referral codes", () => {
@@ -95,5 +96,22 @@ describe("decideAttribution", () => {
     expect(decideAttribution({ ...base, user: { id: 9, createdAt: before } })).toEqual({ ok: false, reason: "Account predates scan" });
     expect(decideAttribution({ ...base, user: { id: 9, createdAt: after } }).ok).toBe(true);
     expect(decideAttribution({ ...base, user: { id: 9, createdAt: scanAt } }).ok).toBe(true);
+  });
+});
+
+describe("referralRedirectTarget", () => {
+  it("sends active channel links to the game", () => {
+    expect(referralRedirectTarget({ status: "active", batchId: "channel" })).toBe("/game");
+  });
+  it("sends a member's personal link to the game", () => {
+    expect(referralRedirectTarget({ status: "active", batchId: null, memberUserId: 258 })).toBe("/game");
+    expect(referralRedirectTarget({ status: "suspended", batchId: null, memberUserId: 258 })).toBe("/");
+  });
+  it("sends every other code to the landing page", () => {
+    expect(referralRedirectTarget({ status: "active", batchId: null })).toBe("/");
+    expect(referralRedirectTarget({ status: "active", batchId: null, memberUserId: null })).toBe("/");
+    expect(referralRedirectTarget({ status: "active", batchId: "mug-2026" })).toBe("/");
+    expect(referralRedirectTarget({ status: "suspended", batchId: "channel" })).toBe("/");
+    expect(referralRedirectTarget(null)).toBe("/");
   });
 });

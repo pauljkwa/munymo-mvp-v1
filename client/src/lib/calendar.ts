@@ -20,6 +20,55 @@ export function newYorkTimeToUtc(gameDate: string, hour: number): Date {
   return new Date(guess.getTime() + (utcWall.getTime() - nyWall.getTime()));
 }
 
+/**
+ * Results land about an hour after the 4pm New York close, so the time shown to
+ * a player is 5pm New York on the game date (the same instant the reminder file
+ * uses), in THEIR time zone, rounded to the hour. Saying "4pm New York time"
+ * with no day attached sent nobody back at the right time.
+ */
+export type ResultTime = {
+  /** "today", "tomorrow", or the weekday name in the player's time zone. */
+  day: string;
+  /** "6 AM" */
+  hour: string;
+  /** "Tuesday about 6 AM your time" (day is "today" or "tomorrow" when true). */
+  phrase: string;
+  /** The result instant, rounded to the hour. */
+  at: Date;
+};
+
+const dayKey = (d: Date, timeZone?: string) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+
+export function resultTimeFor(gameDate: string, now: Date = new Date(), timeZone?: string): ResultTime {
+  const raw = newYorkTimeToUtc(gameDate, REMINDER_HOUR_NY);
+  // Round to the nearest hour in the player's zone (matters for :30 and :45 offsets).
+  const minute = Number(
+    new Intl.DateTimeFormat("en-US", { timeZone, minute: "numeric" }).formatToParts(raw).find((p) => p.type === "minute")
+      ?.value ?? 0
+  );
+  const roundedMinutes = minute >= 30 ? 60 - minute : -minute;
+  const at = new Date(raw.getTime() + roundedMinutes * 60_000);
+
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hour12: true }).formatToParts(at);
+  const h = parts.find((p) => p.type === "hour")?.value ?? "";
+  const period = (parts.find((p) => p.type === "dayPeriod")?.value ?? "").toUpperCase().replace(/\./g, "");
+  const hour = `${h} ${period}`.trim();
+
+  const resultDay = dayKey(at, timeZone);
+  const today = dayKey(now, timeZone);
+  // Whole calendar days apart in the player's zone (immune to 23/25-hour DST days).
+  const daysApart = Math.round((Date.parse(`${resultDay}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+  const day =
+    daysApart === 0
+      ? "today"
+      : daysApart === 1
+      ? "tomorrow"
+      : new Intl.DateTimeFormat("en-US", { timeZone, weekday: "long" }).format(at);
+
+  return { day, hour, phrase: `${day} about ${hour} your time`, at };
+}
+
 const icsStamp = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 
 export function buildResultReminderIcs(gameDate: string, matchup: string, now = new Date()): string {
@@ -57,4 +106,23 @@ export function downloadResultReminder(gameDate: string, matchup: string): void 
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/**
+ * The day a game is played on, in the visitor's time zone, named from its
+ * lockout instant (the same basis the game header uses). A Monday game seen on
+ * Saturday is "Monday's Matchup", not "Today's". Pass timeZone only in tests.
+ */
+export function gameDayLabel(
+  lockoutAt: Date | string | null | undefined,
+  now: Date = new Date(),
+  timeZone?: string
+): { isToday: boolean; /** "today" or "Monday" */ word: string; /** "Today's" or "Monday's" */ possessive: string } {
+  if (!lockoutAt) return { isToday: true, word: "today", possessive: "Today's" };
+  const at = new Date(lockoutAt);
+  if (Number.isNaN(at.getTime()) || dayKey(at, timeZone) === dayKey(now, timeZone)) {
+    return { isToday: true, word: "today", possessive: "Today's" };
+  }
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "long" }).format(at);
+  return { isToday: false, word: weekday, possessive: `${weekday}'s` };
 }

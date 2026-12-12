@@ -1,58 +1,98 @@
+import { useEffect } from "react";
+import { currentPlatform, type Platform } from "@/lib/platform";
+import { trackEvent } from "@/lib/analytics";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 /**
- * The one explanation an iPhone player gets when they ask for notifications
- * in Safari, wherever they ask (profile, game page, after sign-up).
+ * The one explanation an iPhone player gets when they ask for the home screen
+ * app or notifications in a browser, wherever they ask (profile, game result,
+ * after sign-up).
  *
  * WHY a sheet with a reason first: Apple only delivers web push to sites
  * added to the Home Screen. Without the reason, "add us to your home screen"
  * reads as an app grabbing screen space, and without the steps, an Enable
  * button that silently does nothing reads as a fault (Paul, 2026-10-05).
  *
- * Step 3's second sign-in is real, checked on Paul's iPhone 2026-10-05:
- * Safari and the Home Screen app don't share sign-ins.
+ * The second sign-in is real, checked on Paul's iPhone 2026-10-05: Safari and
+ * the Home Screen app don't share sign-ins. The sheet says so in one
+ * sentence rather than as a step, so the list stays at two steps.
+ *
+ * `platform` is for tests and mockups; by default it is read from the browser.
  */
-export function IosInstallSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function IosInstallSheet({
+  open,
+  onOpenChange,
+  onKeepEmail,
+  platform,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Called when the player chooses "Keep using email" (the sheet closes either way). */
+  onKeepEmail?: () => void;
+  platform?: Platform;
+}) {
+  const p = platform ?? currentPlatform();
+  // Chrome, Firefox and Edge on iPhone put Share in the address bar; Safari
+  // tucks it under ••• (iOS 26) or on the bottom bar (older).
+  const otherBrowser = p === "ios-other-browser";
+
+  // One event per opening, whichever screen opened the sheet.
+  useEffect(() => {
+    if (open) trackEvent("ios_sheet_opened", { platform: p });
+  }, [open, p]);
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" className="rounded-t-2xl max-h-[90vh] overflow-y-auto pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
         <SheetHeader className="text-left">
-          <SheetTitle className="font-display text-lg">One step first: add Munymo to your home screen</SheetTitle>
+          <SheetTitle className="font-display text-lg">Put Munymo on your home screen</SheetTitle>
           <SheetDescription>
-            Apple only lets iPhone apps send notifications once they're on your home screen. It's a
-            shortcut, not an App Store download, and you can delete it like any other icon.
+            It opens like an app, stays signed in, and can send your result as a notification.
+            It's a shortcut, not an App Store download.
           </SheetDescription>
         </SheetHeader>
 
         <ol className="px-4 space-y-3 text-sm" style={{ color: "var(--color-foreground)" }}>
-          {/* Newer Safari (iOS 26) tucks Share inside the ••• menu; older
-              versions show it on the bottom bar. Paul hit the first case on
-              2026-10-05, so lead with it and mention the other. */}
-          <Step n={1}>
-            Tap <strong>•••</strong> at the bottom right of Safari, then tap <strong>Share</strong> <ShareIcon />
-            <span className="block text-xs mt-0.5" style={{ color: "var(--color-muted)" }}>
-              On some iPhones the Share button <ShareIcon /> is right on the bottom bar.
-            </span>
-          </Step>
+          {otherBrowser ? (
+            <Step n={1}>
+              Tap <strong>Share</strong> <ShareIcon /> in the address bar
+            </Step>
+          ) : (
+            // Newer Safari (iOS 26) tucks Share inside the ••• menu; older
+            // versions show it on the bottom bar. Paul hit the first case on
+            // 2026-10-05, so lead with it and mention the other.
+            <Step n={1}>
+              Tap <strong>•••</strong> at the bottom right, then tap <strong>Share</strong> <ShareIcon />
+              <span className="block text-xs mt-0.5" style={{ color: "var(--color-muted)" }}>
+                On some iPhones the Share button <ShareIcon /> is right on the bottom bar.
+              </span>
+            </Step>
+          )}
           <Step n={2}>
             Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>
             <span className="block text-xs mt-0.5" style={{ color: "var(--color-muted)" }}>
               You may need to scroll down to find it.
             </span>
           </Step>
-          <Step n={3}>Open Munymo from your home screen and sign in once more</Step>
-          <Step n={4}>
-            Tap <strong>Turn on notifications</strong> when we ask
-          </Step>
         </ol>
 
         <p className="px-4 mt-4 text-sm" style={{ color: "var(--color-muted)" }}>
-          Until then, we'll keep emailing your results.
+          Then open Munymo from the new icon. It will ask you to sign in once more and take it from there.
         </p>
 
-        <div className="px-4 mt-4">
+        <div className="px-4 mt-4 flex flex-col items-center gap-1">
           <button className="btn-brand w-full justify-center" onClick={() => onOpenChange(false)}>
             Got it
+          </button>
+          <button
+            className="min-h-[44px] px-3 text-sm underline"
+            style={{ color: "var(--color-subtle)" }}
+            onClick={() => {
+              onKeepEmail?.();
+              onOpenChange(false);
+            }}
+          >
+            Keep using email
           </button>
         </div>
       </SheetContent>

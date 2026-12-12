@@ -61,7 +61,7 @@ async function sendToSubscription(
         body: payload.body,
         url: payload.url ?? "/",
         icon: payload.icon ?? "https://munymo.com/munymo-logo-cropped_e625fcf7.png",
-        badge: payload.badge ?? "https://munymo.com/munymo-logo-cropped_e625fcf7.png",
+        badge: payload.badge ?? "https://munymo.com/badge-96.png",
         tag: payload.tag,
       }),
       { TTL: 86400 } // 24 hours TTL

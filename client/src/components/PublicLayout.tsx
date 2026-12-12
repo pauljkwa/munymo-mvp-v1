@@ -76,13 +76,16 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
 
         {/* Right controls */}
         <div className="flex items-center gap-2">
-          {/* Text size */}
-          <TextSizeToggle />
+          {/* Text size and theme sit in the menu below 640px (first-visit spec
+              2026-12-12): four small controls crowded a phone's top bar. What
+              stays in the bar is at least 44 x 44 px. */}
+          <div className="hidden sm:block">
+            <TextSizeToggle buttonSize={44} />
+          </div>
 
-          {/* Theme toggle */}
           <button
             onClick={toggleTheme}
-            className="w-9 h-9 flex items-center justify-center rounded-lg transition-colors"
+            className="hidden sm:flex w-11 h-11 items-center justify-center rounded-lg transition-colors"
             style={{ color: "var(--color-muted)" }}
             aria-label="Toggle theme"
           >
@@ -92,7 +95,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
           {/* Hamburger */}
           <button
             onClick={() => setOpen((v) => !v)}
-            className="w-9 h-9 flex items-center justify-center rounded-lg transition-colors"
+            className="w-11 h-11 flex items-center justify-center rounded-lg transition-colors"
             style={{ color: "var(--color-text)" }}
             aria-label="Open menu"
           >
@@ -122,6 +125,23 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
             }}
           >
             <div className="p-3 flex flex-col gap-0.5">
+              {/* Display controls: here, not in the top bar, on phones */}
+              <div
+                className="sm:hidden flex items-center justify-between gap-3 px-3 pb-3 mb-2"
+                style={{ borderBottom: "1px solid var(--color-border)" }}
+              >
+                <TextSizeToggle buttonSize={44} />
+                <button
+                  onClick={toggleTheme}
+                  className="h-11 px-3 flex items-center gap-2 rounded-lg text-sm font-medium"
+                  style={{ color: "var(--color-text)", border: "1px solid var(--color-border)" }}
+                  aria-label="Toggle theme"
+                >
+                  {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+                  {theme === "dark" ? "Light mode" : "Dark mode"}
+                </button>
+              </div>
+
               {/* Main nav links */}
               {allNavLinks.map((link) => (
                 <Link

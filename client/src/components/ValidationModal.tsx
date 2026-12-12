@@ -197,7 +197,7 @@ export function ValidationModal({
               </h3>
             </div>
             <p className="text-sm mb-2" style={{ color: "var(--color-muted)" }}>
-              {guest ? "Your final pick is saved." : "Your final company selection has been locked in."}
+              {guest ? "Your final pick is saved." : "Your final pick has been locked in."}
             </p>
             <div
               className="rounded-xl p-4 mb-6"
@@ -262,6 +262,12 @@ export function ValidationModal({
               )}
             </div>
 
+            {/* The live game opens the question straight after the final pick, so
+                this one line replaces the old "read before continuing" screen. */}
+            <p className="text-sm mb-3" style={{ color: "var(--color-muted)" }}>
+              {untimed ? "One question, one try, no timer." : "One question, one try. This one is timed."}
+            </p>
+
             <p className="font-semibold mb-6" style={{ color: "var(--color-foreground)" }}>
               {question.questionText}
             </p>
@@ -293,7 +299,7 @@ export function ValidationModal({
               className="rounded-lg px-3 py-2 mb-5 text-xs"
               style={{ background: "var(--color-surface-raised)", color: "var(--color-muted)" }}
             >
-              ⚠ Do not close this window or navigate away — your answer will be lost
+              Your answer is lost if you close this.
             </div>
 
             <button

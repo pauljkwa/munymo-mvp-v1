@@ -14,6 +14,7 @@ import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { IosInstallSheet } from "@/components/IosInstallSheet";
+import { currentPlatform } from "@/lib/platform";
 
 interface NotificationSettingsProps {
   /** Compact mode for embedding in nav/profile menus */
@@ -85,8 +86,7 @@ export function NotificationSettings({ compact = false, className }: Notificatio
           <div>
             <p className="font-medium text-red-900 text-sm">Notifications are blocked</p>
             <p className="text-red-700 text-sm mt-1">
-              You&apos;ve blocked notifications for Munymo. To re-enable them, go to your browser
-              or device settings and allow notifications for munymo.com.
+              {blockedSteps()}
             </p>
           </div>
         </div>
@@ -188,6 +188,22 @@ export function NotificationSettings({ compact = false, className }: Notificatio
       )}
     </div>
   );
+}
+
+/**
+ * How to undo a block, step by step for the device in hand. The generic
+ * "check your settings" advice sent players hunting; each of these is the
+ * actual path on that device.
+ */
+function blockedSteps(): string {
+  const p = currentPlatform();
+  if (p === "ios-standalone") {
+    return "Open the Settings app, then Notifications, then Munymo, then Allow Notifications.";
+  }
+  if (p === "android-chrome" || p === "android-other" || p === "android-standalone") {
+    return "Tap the icon to the left of the address, then Permissions, then Notifications, then Allow.";
+  }
+  return "Click the icon to the left of the address and allow notifications.";
 }
 
 /** Small bell icon button for nav bars — shows current state at a glance */

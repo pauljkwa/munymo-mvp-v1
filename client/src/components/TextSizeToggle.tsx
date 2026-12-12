@@ -14,7 +14,8 @@ const GLYPH_PX: Record<TextSize, number> = {
   large: 17,
 };
 
-export default function TextSizeToggle() {
+/** buttonSize: tap-target edge in px; the header passes 44 so it meets touch-target guidance. */
+export default function TextSizeToggle({ buttonSize = 28 }: { buttonSize?: number }) {
   const { textSize, setTextSize } = useTextSize();
 
   return (
@@ -36,8 +37,8 @@ export default function TextSizeToggle() {
             onClick={() => setTextSize(size)}
             className="flex items-center justify-center rounded-md transition-colors"
             style={{
-              width: 28,
-              height: 28,
+              width: buttonSize,
+              height: buttonSize,
               fontSize: GLYPH_PX[size],
               fontWeight: 700,
               lineHeight: 1,
