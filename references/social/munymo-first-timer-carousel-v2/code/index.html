@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#071A14">
+<title>Munymo — A First-Timer's Guide (Code Version)</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="app-bar">
+  <div class="app-brand">
+    <img src="assets/munymo-logo.png" alt="Munymo">
+    <span>First-Timer's Guide · Code View</span>
+  </div>
+  <div class="app-meta">
+    <span class="counter" id="counter">01 / 11</span>
+    <button id="play" type="button">Play annotations</button>
+  </div>
+</header>
+
+<main class="viewport" aria-label="Munymo first-timer carousel">
+  <div class="stage" id="stage">
+    <section class="page cover active" style="--dur:5.2s;">
+<img class="screen" src="assets/home.png" style="object-position:50% 0%;">
+<div class="cover-scrim"></div>
+<div class="page-pill">01 / 11</div>
+<div class="cover-copy"><div class="cover-kicker">A FIRST-TIME PLAYER'S GUIDE</div><div class="cover-title">Your first five<br>minutes on Munymo</div><div class="cover-sub">Two companies. One pick. About five minutes a day.</div><div class="cover-meta">11 pages · December 2026 · munymo.com</div><div class="cover-swipe">Swipe for more →</div></div>
+<div class="progress"><div class="fill" style="--w:9.0909%;--w0:0.0000%;"></div></div>
+</section><section class="page content" style="--dur:5.4s;">
+<img class="screen" src="assets/home.png" style="object-position:50% 10%;">
+<div class="top-fade" style="--fade-h:170px;"></div>
+<img class="top-logo" src="assets/munymo-logo.png" alt="Munymo">
+<div class="page-pill">02 / 11</div>
+<div class="panel " style="--panel-h:560px;"><img class="panel-logo" src="assets/munymo-logo.png" alt="Munymo"><div class="kicker">02 · WHAT IS MUNYMO?</div><div class="title">Two companies.<br>One pick.</div><div class="ann" style="--i:0"><div class="num">1</div><div class="ann-text"><div class="ann-label">Two NASDAQ companies</div><div class="ann-body">Each US trading day pairs two companies. Pick the one you think will do better.</div></div></div><div class="ann" style="--i:1"><div class="num">2</div><div class="ann-text"><div class="ann-label">Free, no money at risk</div><div class="ann-body">It's a game, not investing. No stakes, no tips, no investment advice.</div></div></div><div class="ann" style="--i:2"><div class="num">3</div><div class="ann-text"><div class="ann-label">Built to teach</div><div class="ann-body">Every round asks you to read, reason and decide — the skill behind better decisions.</div></div></div></div><div class="panel-note">Free to play · No account needed to start</div>
+<div class="progress"><div class="fill" style="--w:18.1818%;--w0:9.0909%;"></div></div>
+</section><section class="page content" style="--dur:7.2s;">
+<img class="screen" src="assets/step2.png" style="object-position:50% 86%;">
+<div class="top-fade" style="--fade-h:180px;"></div>
+<img class="top-logo" src="assets/munymo-logo.png" alt="Munymo">
+<div class="page-pill">03 / 11</div>
+<div class="panel compact" style="--panel-h:560px;"><img class="panel-logo" src="assets/munymo-logo.png" alt="Munymo"><div class="kicker">03 · THE FIVE-MINUTE GAME</div><div class="title">One round,<br>five steps.</div><div class="ann" style="--i:0"><div class="num">1</div><div class="ann-text"><div class="ann-label">Gut pick</div><div class="ann-body">Pick before you read anything.</div></div></div><div class="ann" style="--i:1"><div class="num">2</div><div class="ann-text"><div class="ann-label">Read the research</div><div class="ann-body">Mo lays out the long game and the game-day setup.</div></div></div><div class="ann" style="--i:2"><div class="num">3</div><div class="ann-text"><div class="ann-label">Name your reason</div><div class="ann-body">Choose one of Mo's four metrics.</div></div></div><div class="ann" style="--i:3"><div class="num">4</div><div class="ann-text"><div class="ann-label">Final pick + confidence</div><div class="ann-body">Stay or switch, then say Toss-up, Leaning or Confident.</div></div></div><div class="ann" style="--i:4"><div class="num">5</div><div class="ann-text"><div class="ann-label">Reading check</div><div class="ann-body">One comparative question. No timer, one try.</div></div></div></div>
+<div class="progress"><div class="fill" style="--w:27.2727%;--w0:18.1818%;"></div></div>
+</section><section class="page content" style="--dur:6.8s;">
+<img class="screen" src="assets/step4.png" style="object-position:50% 20%;">
+<div class="page-pill">04 / 11</div>
+<div class="panel " style="--panel-h:620px;"><img class="panel-logo" src="assets/munymo-logo.png" alt="Munymo"><div class="kicker">04 · HOW YOU'RE SCORED</div><div class="title">Every round is<br>100 points.</div><div class="score-strip"><div class="score-chip" style="--i:0"><div class="score-num">40</div><div class="score-label">The call</div><div class="score-body">Did your company beat the other?</div></div><div class="score-chip" style="--i:1"><div class="score-num">25</div><div class="score-label">Your reason</div><div class="score-body">One of Mo's four metrics, correctly applied.</div></div><div class="score-chip" style="--i:2"><div class="score-num">20</div><div class="score-label">Confidence</div><div class="score-body">Toss-up, Leaning or Confident.</div></div><div class="score-chip" style="--i:3"><div class="score-num">15</div><div class="score-label">Reading check</div><div class="score-body">One comparative question. No timer.</div></div></div><div class="table-caption">How confidence changes the call</div>
+    <table class="mini-table">
+      <thead><tr><th>Confidence</th><th>If right</th><th>If wrong</th><th>What it means</th></tr></thead>
+      <tbody>
+        <tr class="highlight" style="--i:0"><td><strong>Toss-up</strong></td><td><strong>14</strong></td><td><strong>14</strong></td><td>No penalty for honesty</td></tr>
+        <tr style="--i:1"><td><strong>Leaning</strong></td><td>18</td><td>10</td><td>A modest edge</td></tr>
+        <tr style="--i:2"><td><strong>Confident</strong></td><td>20</td><td>4</td><td>Big reward, big penalty</td></tr>
+      </tbody>
+    </table></div>
+<div class="progress"><div class="fill" style="--w:36.3636%;--w0:27.2727%;"></div></div>
+</section><section class="page content" style="--dur:6.4s;">
+<img class="screen" src="assets/result.png" style="object-position:50% 45%;">
+<div class="page-pill">05 / 11</div>
+<div class="panel " style="--panel-h:600px;"><img class="panel-logo" src="assets/munymo-logo.png" alt="Munymo"><div class="kicker">05 · AFTER THE CLOSE</div><div class="title">The result,<br>explained.</div><div class="example-strip"><span>VZ BEAT TMUS · 2.10% MARGIN</span><span>COMMUNICATION SERVICES</span></div><div class="result-grid"><div class="result-card" style="--i:0"><div class="result-head"><div class="icon"><svg
+  class="lucide lucide-gauge"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m12 14 4-4" />
+  <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+</svg></div><div class="result-title">Your score</div></div><div class="result-body">Out of 100, with all four parts broken down.</div></div><div class="result-card" style="--i:1"><div class="result-head"><div class="icon"><svg
+  class="lucide lucide-flame"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" />
+</svg></div><div class="result-title">Your streaks</div></div><div class="result-body">Playing, correct-prediction and losing streaks.</div></div><div class="result-card" style="--i:2"><div class="result-head"><div class="icon"><svg
+  class="lucide lucide-users"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+  <path d="M16 3.128a4 4 0 0 1 0 7.744" />
+  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+  <circle cx="9" cy="7" r="4" />
+</svg></div><div class="result-title">The community</div></div><div class="result-body">How the crowd split, with raw player counts.</div></div><div class="result-card" style="--i:3"><div class="result-head"><div class="icon"><svg
+  class="lucide lucide-lightbulb"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" />
+  <path d="M9 18h6" />
+  <path d="M10 22h4" />
+</svg></div><div class="result-title">The debrief</div></div><div class="result-body">Mo's Four Metrics and the Hindsight Spotlight.</div></div></div></div>
+<div class="progress"><div class="fill" style="--w:45.4545%;--w0:36.3636%;"></div></div>
+</section><section class="page content" style="--dur:7.6s;">
+<img class="screen" src="assets/learning.png" style="object-position:50% 10%;">
+<div class="top-fade" style="--fade-h:190px;"></div>
+<img class="top-logo" src="assets/munymo-logo.png" alt="Munymo">
+<div class="page-pill">06 / 11</div>
+<div class="panel learn-panel" style="--panel-h:560px;"><img class="panel-logo" src="assets/munymo-logo.png" alt="Munymo"><div class="kicker">06 · LEARN WHILE YOU PLAY</div><div class="title">Every round<br>is a lesson.</div><div class="level-intro">32 free lessons · Levels 100–500</div><div class="level-list"><div class="level-row" style="--i:0"><div class="level-badge">100</div><div class="level-title">How the market works</div><div class="level-count">6 lessons</div></div><div class="level-row" style="--i:1"><div class="level-badge">200</div><div class="level-title">Today's setup: what moves a stock in one day</div><div class="level-count">7 lessons</div></div><div class="level-row" style="--i:2"><div class="level-badge">300</div><div class="level-title">The company underneath</div><div class="level-count">7 lessons</div></div><div class="level-row" style="--i:3"><div class="level-badge">400</div><div class="level-title">The street: who else is in this trade</div><div class="level-count">6 lessons</div></div><div class="level-row" style="--i:4"><div class="level-badge">500</div><div class="level-title">The combined picture</div><div class="level-count">6 lessons</div></div></div><div class="feature-row"><div class="feature-chip" style="--i:0"><div class="icon"><svg
+  class="lucide lucide-calendar-check"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M8 2v3" />
+  <path d="M16 2v3" />
+  <rect x="3" y="3" width="18" height="18" rx="2" />
+  <path d="M3 9h18" />
+  <path d="m9 15 2 2 4-4" />
+</svg></div><span>Lesson of the day</span></div><div class="feature-chip" style="--i:1"><div class="icon"><svg
+  class="lucide lucide-repeat"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m17 2 4 4-4 4" />
+  <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+  <path d="m7 22-4-4 4-4" />
+  <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+</svg></div><span>Spaced review</span></div><div class="feature-chip" style="--i:2"><div class="icon"><svg
+  class="lucide lucide-sparkles"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" />
+  <path d="M20 2v4" />
+  <path d="M22 4h-4" />
+  <circle cx="4" cy="20" r="2" />
+</svg></div><span>Hindsight Spotlight</span></div></div></div>
+<div class="progress"><div class="fill" style="--w:54.5455%;--w0:45.4545%;"></div></div>
+</section><section class="page content" style="--dur:6.2s;">
+<img class="screen" src="assets/leaderboard.png" style="object-position:50% 90%;">
+<div class="top-fade" style="--fade-h:380px;"></div>
+<img class="top-logo" src="assets/munymo-logo.png" alt="Munymo">
+<div class="page-pill">07 / 11</div>
+<div class="panel " style="--panel-h:560px;"><img class="panel-logo" src="assets/munymo-logo.png" alt="Munymo"><div class="kicker">07 · PLAY WITH EVERYONE</div><div class="title">Monthly seasons.<br>One bot to beat.</div><div class="fact-row" style="--i:0"><div class="fact-icon"><div class="icon"><svg
+  class="lucide lucide-calendar-days"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M8 2v3" />
+  <path d="M16 2v3" />
+  <rect x="3" y="3" width="18" height="18" rx="2" />
+  <path d="M3 9h18" />
+  <path d="M8 13h.01" />
+  <path d="M12 13h.01" />
+  <path d="M16 13h.01" />
+  <path d="M8 17h.01" />
+  <path d="M12 17h.01" />
+  <path d="M16 17h.01" />
+</svg></div></div><div><div class="fact-title">Monthly seasons</div><div class="fact-body">Ranked by total points. Resets on the 1st.</div></div></div><div class="fact-row" style="--i:1"><div class="fact-icon"><div class="icon"><svg
+  class="lucide lucide-chart-line"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+  <path d="m19 9-5 5-4-4-3 3" />
+</svg></div></div><div><div class="fact-title">All-time average</div><div class="fact-body">Your average score after 10 games.</div></div></div><div class="fact-row" style="--i:2"><div class="fact-icon"><div class="icon"><svg
+  class="lucide lucide-dices"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect width="12" height="12" x="2" y="10" rx="2" ry="2" />
+  <path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6" />
+  <path d="M6 18h.01" />
+  <path d="M10 14h.01" />
+  <path d="M15 6h.01" />
+  <path d="M18 9h.01" />
+</svg></div></div><div><div class="fact-title">Coin Flip bot</div><div class="fact-body">Picks at random. Always Toss-up.</div></div></div><div class="snapshot"><span class="snapshot-label">DECEMBER 2026</span><span><strong>Coin Flip</strong> 451</span><span><strong>pauljkwa</strong> 378</span><span><strong>Martin T</strong> 246</span></div></div>
+<div class="progress"><div class="fill" style="--w:63.6364%;--w0:54.5455%;"></div></div>
+</section><section class="page content" style="--dur:7.4s;">
+<img class="screen" src="assets/step5.png" style="object-position:50% 18%;">
+<div class="top-fade" style="--fade-h:190px;"></div>
+<img class="top-logo" src="assets/munymo-logo.png" alt="Munymo">
+<div class="page-pill">08 / 11</div>
+<div class="panel compact" style="--panel-h:600px;"><img class="panel-logo" src="assets/munymo-logo.png" alt="Munymo"><div class="kicker">08 · FIVE HABITS</div><div class="title">Five habits that matter<br>more than a hot streak.</div><div class="ann" style="--i:0"><div class="num">1</div><div class="ann-text"><div class="ann-label">Gut first, research second.</div><div class="ann-body">Your instinct is the starting point, not the answer.</div></div></div><div class="ann" style="--i:1"><div class="num">2</div><div class="ann-text"><div class="ann-label">Name a real reason.</div><div class="ann-body">Pick one of Mo's four metrics and the company it favors.</div></div></div><div class="ann" style="--i:2"><div class="num">3</div><div class="ann-text"><div class="ann-label">Be honest about confidence.</div><div class="ann-body">Toss-up never loses points. Only claim an edge you can defend.</div></div></div><div class="ann" style="--i:3"><div class="num">4</div><div class="ann-text"><div class="ann-label">Do the reading check properly.</div><div class="ann-body">It's untimed and worth 15 points. Read both columns.</div></div></div><div class="ann" style="--i:4"><div class="num">5</div><div class="ann-text"><div class="ann-label">Read the debrief.</div><div class="ann-body">The Hindsight Spotlight shows what you missed while it's fresh.</div></div></div></div>
+<div class="progress"><div class="fill" style="--w:72.7273%;--w0:63.6364%;"></div></div>
+</section><section class="page content" style="--dur:7.2s;">
+<img class="screen" src="assets/practice.png" style="object-position:50% 35%;">
+<div class="top-fade" style="--fade-h:230px;"></div>
+<img class="top-logo" src="assets/munymo-logo.png" alt="Munymo">
+<div class="page-pill">09 / 11</div>
+<div class="panel timeline-panel" style="--panel-h:560px;"><img class="panel-logo" src="assets/munymo-logo.png" alt="Munymo"><div class="kicker">09 · YOUR FIRST WEEK</div><div class="title">One small<br>action a day.</div><div class="timeline-row" style="--i:0"><div class="timeline-badge">DAY 1</div><div><div class="timeline-title">Play today's matchup</div><div class="timeline-body">No account needed. Finish all five steps.</div></div></div><div class="timeline-row" style="--i:1"><div class="timeline-badge">DAY 2</div><div><div class="timeline-title">Install Munymo</div><div class="timeline-body">Add it to your home screen and turn on result notifications.</div></div></div><div class="timeline-row" style="--i:2"><div class="timeline-badge">DAY 3</div><div><div class="timeline-title">Try a past matchup</div><div class="timeline-body">Practice is scored instantly and never touches your streak.</div></div></div><div class="timeline-row" style="--i:3"><div class="timeline-badge">DAY 4</div><div><div class="timeline-title">Read one lesson</div><div class="timeline-body">Start with Level 100 or the lesson of the day.</div></div></div><div class="timeline-row" style="--i:4"><div class="timeline-badge">DAY 5</div><div><div class="timeline-title">Invite a friend</div><div class="timeline-body">Share your personal QR from your profile and compare notes.</div></div></div><div class="banner">The goal of week one is not a high score. It's a habit.</div></div>
+<div class="progress"><div class="fill" style="--w:81.8182%;--w0:72.7273%;"></div></div>
+</section><section class="page content" style="--dur:7.2s;">
+<img class="screen" src="assets/done.png" style="object-position:50% 50%;">
+<div class="top-fade" style="--fade-h:190px;"></div>
+<img class="top-logo" src="assets/munymo-logo.png" alt="Munymo">
+<div class="page-pill">10 / 11</div>
+<div class="panel timeline-panel" style="--panel-h:560px;"><img class="panel-logo" src="assets/munymo-logo.png" alt="Munymo"><div class="kicker">10 · JOIN THE FOUNDING BETA</div><div class="title">Get the most<br>from the beta.</div><div class="timeline-row" style="--i:0"><div class="action-icon"><div class="icon"><svg
+  class="lucide lucide-user-plus"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+  <circle cx="9" cy="7" r="4" />
+  <line x1="19" x2="19" y1="8" y2="14" />
+  <line x1="22" x2="16" y1="11" y2="11" />
+</svg></div></div><div><div class="timeline-title">Create a free account</div><div class="timeline-body">Locks in your picks, score, streaks and leaderboard place.</div></div></div><div class="timeline-row" style="--i:1"><div class="action-icon"><div class="icon"><svg
+  class="lucide lucide-smartphone"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect x="6" y="2" width="12" height="20" rx="2" ry="2" />
+  <path d="M12 18h.01" />
+</svg></div></div><div><div class="timeline-title">Install the app</div><div class="timeline-body">Add Munymo to your home screen on iPhone or Android.</div></div></div><div class="timeline-row" style="--i:2"><div class="action-icon"><div class="icon"><svg
+  class="lucide lucide-bell"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M10.268 21a2 2 0 0 0 3.464 0" />
+  <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
+</svg></div></div><div><div class="timeline-title">Turn on notifications</div><div class="timeline-body">Get a nudge before the lock and a ping when results land.</div></div></div><div class="timeline-row" style="--i:3"><div class="action-icon"><div class="icon"><svg
+  class="lucide lucide-qr-code"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect width="5" height="5" x="3" y="3" rx="1" />
+  <rect width="5" height="5" x="16" y="3" rx="1" />
+  <rect width="5" height="5" x="3" y="16" rx="1" />
+  <path d="M21 16h-3a2 2 0 0 0-2 2v3" />
+  <path d="M21 21v.01" />
+  <path d="M12 7v3a2 2 0 0 1-2 2H7" />
+  <path d="M3 12h.01" />
+  <path d="M12 3h.01" />
+  <path d="M12 16v.01" />
+  <path d="M16 12h1" />
+  <path d="M21 12v.01" />
+  <path d="M12 21v-1" />
+</svg></div></div><div><div class="timeline-title">Share your QR</div><div class="timeline-body">Your personal code is on your profile. Send it to a friend.</div></div></div><div class="timeline-row" style="--i:4"><div class="action-icon"><div class="icon"><svg
+  class="lucide lucide-message-square"
+  xmlns="http://www.w3.org/2000/svg"
+  width="100%"
+  height="100%"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" />
+</svg></div></div><div><div class="timeline-title">Send feedback</div><div class="timeline-body">Tell us what confused you at feedback@munymo.com.</div></div></div><div class="banner">Founding members get their first year of membership free at launch.</div></div>
+<div class="progress"><div class="fill" style="--w:90.9091%;--w0:81.8182%;"></div></div>
+</section><section class="page closing" style="--dur:5.2s;">
+<div class="closing-scrim"></div>
+<div class="brand"><img src="assets/munymo-logo.png" alt="Munymo"></div>
+<div class="page-pill">11 / 11</div>
+<div class="closing-copy"><div class="closing-kicker">READY WHEN YOU ARE</div><div class="closing-title">Start today</div><div class="closing-sub">Play today's matchup at munymo.com.</div><div class="closing-body">Free, five minutes, and no account needed to start.</div><div class="qr-row"><div class="qr-card"><img src="assets/qr.png" alt="QR to munymo.com"><div class="qr-caption">Scan to play</div></div><div><div class="closing-url">munymo.com</div><div class="closing-free">Free forever for the daily game.</div></div></div><div class="closing-footer">munymo.com · © 2026 Munymo</div></div>
+<div class="progress"><div class="fill" style="--w:100.0000%;--w0:90.9091%;"></div></div>
+</section>
+  </div>
+</main>
+
+<footer class="controls">
+  <button class="nav ghost" id="prev" type="button" aria-label="Previous page">←</button>
+  <div class="dots" id="dots"></div>
+  <button class="nav ghost" id="next" type="button" aria-label="Next page">→</button>
+  <label class="toggle"><input type="checkbox" id="autoplay"> Animate on change</label>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

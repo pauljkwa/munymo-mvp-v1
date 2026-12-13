@@ -51,6 +51,12 @@ Suggested caption:
 
 Check the subreddit's self-promotion and image-post rules before posting; the game is free and there is no money at risk, but the post should still be framed as a guide, not investment advice.
 
+## Code version
+
+The `code/` folder is a standalone HTML/CSS/JS version for editing in code view. Open `code/index.html` directly in a browser, or run `python3 -m http.server` in that folder; there is no build step. It includes all 11 pages, the real assets, navigation, and a "Play annotations" control. See `code/README.md` for the file map and editing guide; `code/build_v2.py` is an optional generator for the PNG, PDF and MP4 exports.
+
+![Code view preview](code/preview-desktop.png)
+
 ## Editable version
 
 This folder holds the final social exports. The editable 16:9 presentation version is maintained separately as a Manus Slides deck; these portrait pages and the MP4 are the social export of the same content and brand system. The earlier v1 portrait carousel is kept in `../munymo-first-timer-carousel/` for history, but v2 is the recommended social version.
