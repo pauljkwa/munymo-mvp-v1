@@ -7,7 +7,7 @@ import MoByline from "@/components/MoByline";
 import { SignInButton, SignUpButton } from "@clerk/clerk-react";
 import { trpc } from "@/lib/trpc";
 import { withReferralParams } from "@/lib/utils";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import PublicLayout from "@/components/PublicLayout";
 import { usePageMeta } from "@/hooks/usePageMeta";
@@ -231,6 +231,14 @@ export default function DailyGame() {
   const recordOutboundClick = trpc.games.recordOutboundClick.useMutation();
 
   const [step, setStep] = useState<GameStep>("gut");
+  // Every step opens at the top of the page. The header shrinks after the gut
+  // step, and on an iPhone the old scroll position was kept, so the research
+  // opened two thirds of the way down.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+    const raf = requestAnimationFrame(() => window.scrollTo(0, 0));
+    return () => cancelAnimationFrame(raf);
+  }, [step]);
   // Set when a signed-out player in the iPhone home screen app chooses
   // "Just let me play" over signing in (see StandaloneWelcome below).
   const [standaloneGuestOk, setStandaloneGuestOk] = useState(() => {
@@ -631,8 +639,7 @@ export default function DailyGame() {
     submitFinal.mutate({ gameId: game.id, selection: finalSelection, ...v2Fields });
   };
 
-  // The step's main button lives in the fixed bar at the foot of the screen so
-  // it never scrolls away under the research or the confidence choices.
+  // Each step's main button, drawn inside the step at the point it's needed.
   const barAction: BarAction | null = isLocked
     ? null
     : step === "research"
@@ -651,6 +658,18 @@ export default function DailyGame() {
         pending: submitFinal.isPending,
       }
     : null;
+
+  const stepButton = barAction ? (
+    <button
+      className="btn-brand w-full justify-center mt-5"
+      disabled={barAction.disabled}
+      onClick={barAction.onClick}
+    >
+      {barAction.pending ? <Loader2 size={16} className="animate-spin" /> : null}
+      {barAction.label}
+      {barAction.icon === "lock" ? <Lock size={16} /> : <ArrowRight size={16} />}
+    </button>
+  ) : null;
 
   // A guest who has made their picks sees one closed "While you wait" row
   // instead of the lesson question, more games and yesterday's result stacked
@@ -1276,7 +1295,7 @@ export default function DailyGame() {
               </div>
             )}
 
-            {/* The "I've read it" button is in the fixed bar below (BottomBar). */}
+            {stepButton}
           </div>
         )}
 
@@ -1344,6 +1363,7 @@ export default function DailyGame() {
                   </p>
                 </div>
               )}
+              {stepButton}
             </div>
           );
         })()}
@@ -1360,43 +1380,45 @@ export default function DailyGame() {
               that will be scored.
             </p>
 
-            {/* The gut pick stays in view, and neither answer is preselected:
-                staying put and switching are both deliberate. */}
-            <div className="mb-6">
-              {gutSide ? (
-                <>
-                  <p className="text-sm font-semibold mb-3" style={{ color: "var(--color-foreground)" }}>
-                    Your gut pick was {nameOfSide(gutSide)}
-                  </p>
-                  <div className="flex flex-col gap-2">
-                    {([gutSide, otherSide(gutSide)] as const).map((side, i) => (
-                      <button
-                        key={side}
-                        type="button"
-                        onClick={() => setFinalSelection(side)}
-                        className="px-4 py-3 rounded-xl text-sm font-semibold text-left transition-all"
-                        style={choiceStyle(finalSelection === side)}
-                      >
-                        {i === 0 ? "Stay with" : "Switch to"} {nameOfSide(side)}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {(["A", "B"] as const).map((side) => (
-                    <button
-                      key={side}
-                      type="button"
-                      onClick={() => setFinalSelection(side)}
-                      className="px-4 py-3 rounded-xl text-sm font-semibold text-left transition-all"
-                      style={choiceStyle(finalSelection === side)}
-                    >
+            {/* The same two cards as the gut step. Neither is preselected, so
+                staying put and switching are both deliberate; the gut pick is
+                marked so it isn't forgotten. */}
+            <div className="grid grid-cols-2 gap-4 mb-6">
+              {(["A", "B"] as const).map((side) => {
+                const isFinalSelected = finalSelection === side;
+                return (
+                  <button
+                    key={side}
+                    type="button"
+                    onClick={() => setFinalSelection(side)}
+                    className="card-glass p-5 text-center transition-all duration-200"
+                    style={{
+                      borderColor: isFinalSelected ? "var(--color-brand)" : undefined,
+                      boxShadow: isFinalSelected
+                        ? "0 0 0 2px var(--color-brand), 0 8px 32px oklch(0.78 0.14 75 / 0.2)"
+                        : undefined,
+                    }}
+                  >
+                    <div className="ticker-chip mx-auto mb-3">{tickerOfSide(side)}</div>
+                    <p className="font-semibold text-sm" style={{ color: "var(--color-foreground)" }}>
                       {nameOfSide(side)}
-                    </button>
-                  ))}
-                </div>
-              )}
+                    </p>
+                    {gutSide === side && (
+                      <p className="mt-2 text-xs" style={{ color: "var(--color-muted)" }}>
+                        Your gut pick
+                      </p>
+                    )}
+                    {isFinalSelected && (
+                      <div
+                        className="mt-2 flex items-center justify-center gap-1 text-xs font-semibold"
+                        style={{ color: "var(--color-brand)" }}
+                      >
+                        <CheckCircle2 size={13} /> Selected
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
             {isV2 && (
@@ -1426,7 +1448,7 @@ export default function DailyGame() {
                 </p>
               </div>
             )}
-            {/* "Submit final pick" is in the fixed bar below (BottomBar). */}
+            {stepButton}
           </div>
         )}
 
@@ -1801,13 +1823,17 @@ export default function DailyGame() {
 
         {/* Yesterday's result card — after today's game elements, not between them.
             A guest who has finished sees it inside "While you wait" instead. */}
-        {!guestFinished && yesterdayCard}
+        {/* Not on the research, reason or final steps: there it only adds
+            scrolling and pulls attention off the task (Paul, 2026-12-15). */}
+        {!guestFinished && (step === "gut" || step === "submitted" || isLocked) && yesterdayCard}
       </div>
 
-      {/* Fixed bar at the foot of the screen: the step's main button, with the
-          lockout countdown on step 1 or whenever under an hour remains. */}
-      {!isLocked && step !== "submitted" && (lockoutTime || barAction) && (
-        <BottomBar lockoutTime={lockoutTime} action={barAction} alwaysCountdown={step === "gut"} />
+      {/* Fixed bar at the foot of the screen: the lockout countdown only, on
+          every step, whatever the time left. Each step's button sits in the
+          step itself, at the point it's needed (Paul, 2026-12-15: buttons
+          pinned to the bottom and a missing countdown confused even him). */}
+      {!isLocked && step !== "submitted" && lockoutTime && (
+        <BottomBar lockoutTime={lockoutTime} action={null} alwaysCountdown />
       )}
     </PublicLayout>
   );
