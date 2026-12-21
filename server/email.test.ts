@@ -423,3 +423,47 @@ describe("buildFinishYourPickEmail", () => {
     expect(html).toContain("token=xyz");
   });
 });
+
+describe("buildResultPublishedEmail milestone", () => {
+  const base = {
+    playerName: "Alice",
+    companyAName: "Apple Inc.",
+    companyATicker: "AAPL",
+    companyBName: "Microsoft Corp.",
+    companyBTicker: "MSFT",
+    winner: "A" as const,
+    predictionScore: 40,
+    validationScore: 15,
+    reasonScore: 25,
+    confidenceScore: 20,
+    totalScore: 100,
+    gameDate: "2026-12-21",
+  };
+  const milestone = { n: 100, callsRight: 61, bestRun: 7, avgEarly: 58, avgLate: 71, next: 250 };
+
+  it("is absent from an ordinary result email", () => {
+    const { subject, html } = buildResultPublishedEmail(base);
+    expect(subject).toBe("Munymo result: AAPL wins — your score is 100");
+    expect(html).toContain("View Full Results");
+    expect(html).not.toContain("calls on Munymo");
+    expect(html).not.toContain("Next milestone");
+  });
+
+  it("changes the subject, adds the record block and relabels the button", () => {
+    const { subject, html } = buildResultPublishedEmail({ ...base, milestone });
+    expect(subject).toBe("100 games. Here's what your record says.");
+    expect(html).toContain(
+      "You've made 100 calls on Munymo. 61 were right, your best run was 7 in a row, and your average score has climbed from 58 to 71."
+    );
+    expect(html).toContain("See your first 100");
+    expect(html).not.toContain("View Full Results");
+    expect(html).toContain("Next milestone: 250 games.");
+    expect(html.indexOf("calls on Munymo")).toBeLessThan(html.indexOf("Total Score"));
+  });
+
+  it("says moved when the average did not rise, and drops the next line at the last milestone", () => {
+    const { html } = buildResultPublishedEmail({ ...base, milestone: { ...milestone, n: 500, avgLate: 50, next: null } });
+    expect(html).toContain("has moved from 58 to 50.");
+    expect(html).not.toContain("Next milestone");
+  });
+});

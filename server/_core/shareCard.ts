@@ -185,6 +185,16 @@ function personalBanner(p: ShareParams): Node {
   );
 }
 
+/** Games-played milestone: the record instead of a single result. */
+function milestoneBanner(p: ShareParams): Node {
+  return h(
+    "div",
+    { alignItems: "center", justifyContent: "space-between", marginBottom: 22, height: 64 },
+    h("div", { fontSize: 50, fontWeight: 800, color: C.emerald, letterSpacing: -1 }, `${p.milestone} games on Munymo`),
+    h("div", { fontSize: 32, fontWeight: 700, color: C.white }, `${p.callsRight} calls right · best run ${p.bestRun}`)
+  );
+}
+
 const svgUri = (d: string) =>
   `data:image/svg+xml;base64,${Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${C.bg}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`
@@ -225,7 +235,9 @@ export function cardTree(g: CardGame, p: ShareParams, logoDataUri: string | null
         h("div", { fontSize: 24, color: C.muted, marginTop: 4 }, `${fmtDate(g.gameDate)}${g.sector ? ` · ${clip(g.sector, 26)}` : ""}`)
       )
     ),
-    personal
+    p.milestone !== undefined
+      ? milestoneBanner(p)
+      : personal
       ? personalBanner(p)
       : h(
           "div",
@@ -269,7 +281,9 @@ export function cardTree(g: CardGame, p: ShareParams, logoDataUri: string | null
           padding: "16px 28px",
           borderRadius: 999,
         },
-        personal ? (p.called === false ? "Can you do better?" : "Can you beat me?") : "Play today's game",
+        personal && p.milestone === undefined
+          ? p.called === false ? "Can you do better?" : "Can you beat me?"
+          : "Play today's game",
         { type: "img", props: { src: ARROW, width: 26, height: 26, style: { marginLeft: 10 } } }
       )
     )

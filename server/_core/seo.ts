@@ -312,7 +312,9 @@ async function resolveArchiveGameMeta(segment: string, p: string, query = ""): P
       description: `${game.companyAName} (${game.companyATicker}) vs ${game.companyBName} (${game.companyBTicker}), ${game.gameDate}: research brief, result, and community stats from Munymo's daily stock market game.`,
       canonical: `${BASE_URL}${archivePath(game)}`,
       image: `${BASE_URL}/og/${archiveSlug(game)}.png${shareQuery(share)}`,
-      socialTitle: personal
+      socialTitle: share.milestone !== undefined
+        ? `${share.milestone} games on Munymo. ${share.callsRight} calls right, best run ${share.bestRun}.`
+        : personal
         ? share.called === false
           ? `I missed ${vs} on Munymo${scoreText}. Can you do better?`
           : `I called ${vs} on Munymo${scoreText}. Can you beat me?`

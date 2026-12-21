@@ -51,6 +51,15 @@ export type ResultPublishedData = {
   magicLink?: string | null;
   /** Player has an iPhone/iPad push device: adds the home screen icon line. */
   onIphone?: boolean;
+  /** Set only when this game is the player's 10th, 25th, 50th… scored game. */
+  milestone?: {
+    n: number;
+    callsRight: number;
+    bestRun: number;
+    avgEarly: number;
+    avgLate: number;
+    next: number | null;
+  };
 };
 
 export type MissedGameData = {
@@ -245,9 +254,23 @@ export function buildResultPublishedEmail(data: ResultPublishedData): { subject:
   const resultUrl = data.resultMagicLink ?? `${BASE_URL}/game`;
   const playUrl   = data.magicLink        ?? `${BASE_URL}/game`;
 
-  const subject = data.closeCallNote?.startsWith("Dead heat")
-    ? `Munymo result: a dead heat — your score is ${data.totalScore}`
-    : `Munymo result: ${winnerTicker} wins — your score is ${data.totalScore}`;
+  const m = data.milestone;
+  const subject = m
+    ? `${m.n} games. Here's what your record says.`
+    : data.closeCallNote?.startsWith("Dead heat")
+      ? `Munymo result: a dead heat — your score is ${data.totalScore}`
+      : `Munymo result: ${winnerTicker} wins — your score is ${data.totalScore}`;
+
+  // Both milestone blocks carry their own line break so that an email without
+  // one is byte-for-byte what it was before.
+  const milestoneBlock = m
+    ? `<p style="margin:0 0 24px 0;padding:14px 16px;font-size:15px;color:${TEXT_MAIN};line-height:1.6;background-color:${BG_SUBTLE};border:1px solid ${BRAND_GREEN};border-radius:8px;">You've made ${m.n} calls on Munymo. ${m.callsRight} ${m.callsRight === 1 ? "was" : "were"} right, your best run was ${m.bestRun} in a row, and your average score has ${m.avgLate > m.avgEarly ? "climbed" : "moved"} from ${m.avgEarly} to ${m.avgLate}.</p>
+    `
+    : "";
+  const nextMilestoneLine = m && m.next !== null
+    ? `
+    <p style="margin:20px 0 0 0;font-size:12px;color:${TEXT_LABEL};text-align:center;">Next milestone: ${m.next} games.</p>`
+    : "";
 
   const commentaryBlock = data.resultCommentary
     ? `${divider}
@@ -311,7 +334,7 @@ export function buildResultPublishedEmail(data: ResultPublishedData): { subject:
         : `<strong style="color:${BRAND_GREEN};">${winnerTicker}</strong> (${winnerName}) outperformed today.`}
     </p>
 
-    ${scoreCardHtml}
+    ${milestoneBlock}${scoreCardHtml}
 
     ${closeCallBlock}
 
@@ -321,12 +344,12 @@ export function buildResultPublishedEmail(data: ResultPublishedData): { subject:
       See the full result breakdown, Hindsight Spotlight, and how the crowd voted — all on the site.
     </p>
     <div style="text-align:center;margin-bottom:12px;">
-      ${greenButton(resultUrl, "View Full Results →")}
+      ${greenButton(resultUrl, m ? `See your first ${m.n}` : "View Full Results →")}
     </div>
     <div style="text-align:center;">
       ${greenButton(playUrl, "Play Today's Game →")}
     </div>
-    ${iphoneLine}
+    ${iphoneLine}${nextMilestoneLine}
   `);
 
   return { subject, html };

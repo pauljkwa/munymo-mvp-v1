@@ -21,6 +21,8 @@ import {
 import { Link } from "wouter";
 import { Brain, Microscope } from "lucide-react";
 import { seasonLabel } from "@shared/leaderboard";
+import MilestoneChip from "@/components/MilestoneChip";
+import { MILESTONES, highestMilestoneReached, milestoneRecords } from "@shared/milestones";
 
 // ─── Stat Card ────────────────────────────────────────────────────────────────
 
@@ -132,6 +134,17 @@ export default function MyDashboard() {
 
   const displayName = profile?.displayName || user?.name || "Player";
   const tier = profile?.tier ?? "free";
+  const chip = highestMilestoneReached(stats?.gamesPlayed ?? 0);
+  const records = milestoneRecords(history ?? []);
+  const latestRecord = records[records.length - 1];
+  const gamesToFirst = MILESTONES[0] - (history?.length ?? 0);
+  const fmtReached = (d: string, withYear = false) =>
+    new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", {
+      ...(withYear ? { year: "numeric" } : { weekday: "short" }),
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
   const memberSince = profile?.createdAt
     ? new Date(profile.createdAt).toLocaleDateString("en-US", { month: "long", year: "numeric" })
     : "—";
@@ -145,6 +158,11 @@ export default function MyDashboard() {
           <p className="section-label mb-2">My Dashboard</p>
           <h1 className="font-display mb-1" style={{ color: "var(--color-foreground)" }}>
             {displayName}
+            {chip !== null && (
+              <span className="ml-3">
+                <MilestoneChip milestone={chip} />
+              </span>
+            )}
           </h1>
           <p className="text-sm" style={{ color: "var(--color-muted)" }}>
             Member since {memberSince} · {tier === "premium" ? "Premium" : "Free"} tier ·{" "}
@@ -222,6 +240,47 @@ export default function MyDashboard() {
             </p>
           )}
         </Section>
+
+        {/* ── Milestones ── */}
+        {history && (
+          <Section title="Milestones">
+            <div
+              className="rounded-2xl p-5"
+              style={{ background: "var(--color-surface)", border: "1px solid var(--color-border)" }}
+            >
+              <div className="flex flex-wrap justify-between gap-1 mb-3">
+                {MILESTONES.map((n) => {
+                  const record = records.find((r) => r.milestone === n);
+                  const circle = "w-11 h-11 rounded-full flex items-center justify-center text-xs font-mono font-bold";
+                  return record ? (
+                    <Link
+                      key={n}
+                      href={`/game/${record.gameId}/result#milestone`}
+                      className={circle}
+                      style={{ background: "var(--color-brand)", color: "var(--color-brand-foreground)" }}
+                      aria-label={`${n} games, reached${record.gameDate ? ` ${fmtReached(record.gameDate, true)}` : ""}`}
+                    >
+                      {n}
+                    </Link>
+                  ) : (
+                    <span
+                      key={n}
+                      className={circle}
+                      style={{ border: "1px dashed var(--color-subtle)", color: "var(--color-subtle)" }}
+                    >
+                      {n}
+                    </span>
+                  );
+                })}
+              </div>
+              <p className="text-xs" style={{ color: "var(--color-muted)" }}>
+                {latestRecord
+                  ? `Reached ${latestRecord.milestone}${latestRecord.gameDate ? ` on ${fmtReached(latestRecord.gameDate)}` : ""}. Tap a milestone to reopen its record card.`
+                  : `${gamesToFirst} ${gamesToFirst === 1 ? "game" : "games"} to your first milestone.`}
+              </p>
+            </div>
+          </Section>
+        )}
 
         {/* ── Gut vs Research ── */}
         {stats && (

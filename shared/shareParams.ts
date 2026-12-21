@@ -1,3 +1,5 @@
+import { isMilestone } from "./milestones";
+
 /**
  * The sharer's own result, carried on a shared archive link:
  *   /research/pep-vs-kdp-2026-10-09?s=100&r=1&st=4&c=c
@@ -9,6 +11,10 @@
  *   s  = score 0–100      st = streak 0–999
  *   r  = 1 called it / 0 missed it
  *   c  = t | l | c  (Toss-up / Leaning / Confident)
+ *
+ * A games-played milestone share carries all three of these instead:
+ *   m  = 10 | 25 | 50 | 100 | 250 | 500
+ *   cr = calls right 0–999    br = best run 0–999
  */
 
 export interface ShareParams {
@@ -16,6 +22,10 @@ export interface ShareParams {
   streak: number | null;
   called: boolean | null;
   confidence: "Toss-up" | "Leaning" | "Confident" | null;
+  /** The three milestone fields are present together or not at all. */
+  milestone?: number;
+  callsRight?: number;
+  bestRun?: number;
 }
 
 const CONFIDENCE: Record<string, ShareParams["confidence"]> = {
@@ -34,7 +44,15 @@ export function parseShareParams(query: string | URLSearchParams): ShareParams {
     return n <= max ? n : null;
   };
   const r = q.get("r");
+  const m = int("m", 999);
+  const cr = int("cr", 999);
+  const br = int("br", 999);
+  const milestone =
+    m !== null && isMilestone(m) && cr !== null && cr <= m && br !== null && br <= cr
+      ? { milestone: m, callsRight: cr, bestRun: br }
+      : {};
   return {
+    ...milestone,
     score: int("s", 100),
     streak: int("st", 999),
     called: r === "1" ? true : r === "0" ? false : null,
@@ -43,7 +61,7 @@ export function parseShareParams(query: string | URLSearchParams): ShareParams {
 }
 
 export function hasShareParams(p: ShareParams): boolean {
-  return p.score !== null || p.called !== null;
+  return p.score !== null || p.called !== null || p.milestone !== undefined;
 }
 
 /** Canonical query string for a share — the inverse of parseShareParams. */
@@ -54,6 +72,11 @@ export function shareQuery(p: ShareParams): string {
   if (p.streak !== null && p.streak > 1) q.set("st", String(p.streak));
   const c = Object.entries(CONFIDENCE).find(([, v]) => v === p.confidence)?.[0];
   if (c) q.set("c", c);
+  if (p.milestone !== undefined) {
+    q.set("m", String(p.milestone));
+    q.set("cr", String(p.callsRight ?? 0));
+    q.set("br", String(p.bestRun ?? 0));
+  }
   const s = q.toString();
   return s ? `?${s}` : "";
 }

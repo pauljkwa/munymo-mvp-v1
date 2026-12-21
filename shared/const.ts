@@ -57,6 +57,9 @@ export const PERCENTILE_MIN_PLAYERS = 20;
  */
 export const SCORE_WEIGHTS = { call: 40, reason: 25, conf: 20, check: 15 } as const;
 
+/** First game date scored with the four components above (scoring v2 go-live). */
+export const SCORING_V2_START_DATE = "2026-10-08";
+
 export type ConfidenceLevel = "tossup" | "leaning" | "confident";
 
 /**

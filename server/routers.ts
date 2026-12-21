@@ -13,7 +13,8 @@ import {
   computeProjectedRank,
   settleFromPrices,
 } from "./scoring";
-import { hashEndpoint } from "./push";
+import { hashEndpoint, type PushPayload } from "./push";
+import { isMilestone, milestoneRecords, nextMilestone, splitByMilestone } from "@shared/milestones";
 import { claimPushTest } from "./pushTestLimit";
 import { buildUnsubscribeUrl } from "./unsubscribe";
 import {
@@ -91,6 +92,7 @@ import {
   upsertFinalSelection,
   upsertGutSelection,
   upsertLeaderboardStat,
+  getGamesPlayedByUsers,
   updateUserProfile,
   upsertResearch,
   upsertResearchWithMetrics,
@@ -903,6 +905,61 @@ const practiceRouter = router({
     };
   }),
 });
+
+// ─── Milestone pushes (references/milestones-spec-2026-12-21.md) ─────────────
+
+/** Never lets a stats lookup cost anyone their notification. */
+async function gamesPlayedOrNone(userIds: number[], scoredSince?: Date): Promise<Map<number, number>> {
+  try {
+    return await getGamesPlayedByUsers(userIds, scoredSince);
+  } catch (err) {
+    console.warn("[Milestones] games-played lookup failed; sending generic notifications:", err);
+    return new Map();
+  }
+}
+
+/**
+ * The "Today is your Nth game" wording goes only to players scored in the last
+ * week. Without this, someone who stopped at 9, 24 or 99 games would get it
+ * every morning for good.
+ */
+const recentlyActive = () => new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+/**
+ * One push audience, sent as the generic payload plus one payload per milestone
+ * so nobody receives two. Everyone reached is added to `reached` as it goes,
+ * which is what keeps the push-first, email-fallback rule intact.
+ */
+async function sendPushWithMilestones({ userIds, gamesPlayed, offset, generic, forMilestone, reached }: {
+  userIds: number[];
+  gamesPlayed: ReadonlyMap<number, number>;
+  /** 1 when the game being announced is not scored yet. */
+  offset: 0 | 1;
+  generic: PushPayload;
+  forMilestone: (n: number) => Pick<PushPayload, "title" | "body" | "url">;
+  reached: Set<number>;
+}) {
+  const { sendPushToUsers } = await import("./push");
+  const split = splitByMilestone(userIds, gamesPlayed, offset);
+  const totals = { sent: 0, expired: 0, errors: 0 };
+  const send = async (ids: number[], payload: PushPayload) => {
+    const result = await sendPushToUsers(ids, payload);
+    totals.sent += result.sent;
+    totals.expired += result.expired;
+    totals.errors += result.errors;
+    for (const id of result.reachedUserIds) reached.add(id);
+  };
+  await send(split.generic, generic);
+  for (const [n, ids] of Array.from(split.milestones)) {
+    try {
+      // Same tag as the generic push, so the two can never stack on a device.
+      await send(ids, { ...generic, ...forMilestone(n) });
+    } catch (err) {
+      console.warn(`[Push] Milestone ${n} notification failed:`, err);
+    }
+  }
+  return totals;
+}
 
 const leaderboardRouter = router({
   get: publicProcedure.query(async () => {
@@ -1837,17 +1894,26 @@ const adminRouter = router({
       try {
         const allUsers = await getAllUsers();
         // Push first, email only whoever push did not reach (see endOfDay).
-        let reachedByPush = new Set<number>();
+        const reachedByPush = new Set<number>();
         try {
-          const { sendPushToUsers } = await import("./push");
           const pushIds = allUsers.filter((u) => u.pushOptIn !== false && !u.deactivated).map((u) => u.id);
-          const pushResult = await sendPushToUsers(pushIds, {
-            title: `Today's game is live: ${game.companyATicker} vs ${game.companyBTicker}`,
-            body: `${game.companyAName} vs ${game.companyBName}. Make your pick before lockout!`,
-            url: `/game`,
-            tag: `munymo-game-${game.id}`,
+          await sendPushWithMilestones({
+            userIds: pushIds,
+            gamesPlayed: await gamesPlayedOrNone(pushIds, recentlyActive()),
+            offset: 1,
+            reached: reachedByPush,
+            generic: {
+              title: `Today's game is live: ${game.companyATicker} vs ${game.companyBTicker}`,
+              body: `${game.companyAName} vs ${game.companyBName}. Make your pick before lockout!`,
+              url: `/game`,
+              tag: `munymo-game-${game.id}`,
+            },
+            forMilestone: (n) => ({
+              title: `Today is your ${n}th game`,
+              body: `${game.companyATicker} vs ${game.companyBTicker} is live. Make it count.`,
+              url: `/game`,
+            }),
           });
-          reachedByPush = new Set(pushResult.reachedUserIds);
         } catch (err) {
           console.warn("[Push] Game-available push failed — falling back to email:", err);
         }
@@ -2409,21 +2475,34 @@ const adminRouter = router({
         // fallback for whoever push did not reach today — never both, which
         // was sending an app user a second copy that opens in Safari, signed
         // out, and looked like a different Munymo (2026-09-20).
+        // Already includes the game just closed: upsertLeaderboardStat ran
+        // for every scored player during scoring.
+        const scoredGamesPlayed = await gamesPlayedOrNone(scoredPicks.map((s) => s.userId));
+
         const reachedByPush = new Set<number>();
         try {
-          const { sendPushToUsers } = await import("./push");
           const optedInUserIds = allUsers.filter((u) => u.pushOptIn !== false && !u.deactivated).map((u) => u.id);
           const winnerTicker = winner === "A" ? game.companyATicker : game.companyBTicker;
           const loserTicker = winner === "A" ? game.companyBTicker : game.companyATicker;
-          const pushResult = await sendPushToUsers(optedInUserIds, {
-            title: `Results are in: ${winnerTicker} beats ${loserTicker}`,
-            body: input.resultSummary
-              ? input.resultSummary.slice(0, 120) + (input.resultSummary.length > 120 ? "…" : "")
-              : `See how the community voted and check your score.`,
-            url: `/game/${game.id}/result`,
-            tag: `munymo-result-${game.id}`,
+          const pushResult = await sendPushWithMilestones({
+            userIds: optedInUserIds,
+            gamesPlayed: scoredGamesPlayed,
+            offset: 0,
+            reached: reachedByPush,
+            generic: {
+              title: `Results are in: ${winnerTicker} beats ${loserTicker}`,
+              body: input.resultSummary
+                ? input.resultSummary.slice(0, 120) + (input.resultSummary.length > 120 ? "…" : "")
+                : `See how the community voted and check your score.`,
+              url: `/game/${game.id}/result`,
+              tag: `munymo-result-${game.id}`,
+            },
+            forMilestone: (n) => ({
+              title: `${n} games played`,
+              body: `Your result is in, and so is your first-${n} record.`,
+              url: `/game/${game.id}/result#milestone`,
+            }),
           });
-          for (const id of pushResult.reachedUserIds) reachedByPush.add(id);
           console.log(`[Push] Result notifications: ${pushResult.sent} sent, ${pushResult.expired} expired, ${pushResult.errors} errors, ${reachedByPush.size} players reached`);
         } catch (err) {
           console.warn("[Push] End-of-day push notifications failed — everyone falls back to email:", err);
@@ -2464,8 +2543,30 @@ const adminRouter = router({
             let subject: string;
             let html: string;
 
+            // Milestone wording for a fallback email. A failure here costs the
+            // block, never the email.
+            let milestone: Parameters<typeof buildResultPublishedEmail>[0]["milestone"];
+            const played = scoredGamesPlayed.get(user.id) ?? 0;
+            if (scored && isMilestone(played)) {
+              try {
+                const record = milestoneRecords(await getPlayerScoreHistory(user.id)).find((r) => r.gameId === game.id);
+                if (record) {
+                  milestone = {
+                    n: record.milestone,
+                    callsRight: record.callsRight,
+                    bestRun: record.bestRun,
+                    avgEarly: record.avgEarly,
+                    avgLate: record.avgLate,
+                    next: nextMilestone(record.milestone),
+                  };
+                }
+              } catch (err) {
+                console.warn("[Milestones] email record failed for user", user.id, err);
+              }
+            }
+
             // Generate two separate magic links — one per CTA
-            const resultDest = `/game/${game.id}/result`;
+            const resultDest = `/game/${game.id}/result${milestone ? "#milestone" : ""}`;
             const playDest   = `/game`;
             const [resultMagicLink, playMagicLink] = await Promise.all([
               // Each link names what it is for and which game, so it stays
@@ -2495,6 +2596,7 @@ const adminRouter = router({
                 resultMagicLink,
                 magicLink: playMagicLink,
                 onIphone: iosPushIds.has(user.id),
+                milestone,
               }));
             } else {
               // User didn't play — send re-engagement email with result + next game teaser
@@ -2531,15 +2633,25 @@ const adminRouter = router({
       // with the discarded proposal's tickers) would be wrong.
       if (nextGameCreated) {
         try {
-          const { sendPushToUsers } = await import("./push");
           const optedInIds = (await getAllUsers()).filter((u) => u.pushOptIn !== false).map((u) => u.id);
-          await sendPushToUsers(optedInIds, {
-            title: `Today's game is live: ${resolvedNextGame.companyATicker} vs ${resolvedNextGame.companyBTicker}`,
-            body: resolvedNextGame.sector
-              ? `${resolvedNextGame.companyAName} vs ${resolvedNextGame.companyBName} — ${resolvedNextGame.sector}. Make your pick before lockout!`
-              : `${resolvedNextGame.companyAName} vs ${resolvedNextGame.companyBName}. Make your pick before lockout!`,
-            url: `/game`,
-            tag: `munymo-game-${resolvedNextGame.id}`,
+          await sendPushWithMilestones({
+            userIds: optedInIds,
+            gamesPlayed: await gamesPlayedOrNone(optedInIds, recentlyActive()),
+            offset: 1,
+            reached: new Set(),
+            generic: {
+              title: `Today's game is live: ${resolvedNextGame.companyATicker} vs ${resolvedNextGame.companyBTicker}`,
+              body: resolvedNextGame.sector
+                ? `${resolvedNextGame.companyAName} vs ${resolvedNextGame.companyBName} — ${resolvedNextGame.sector}. Make your pick before lockout!`
+                : `${resolvedNextGame.companyAName} vs ${resolvedNextGame.companyBName}. Make your pick before lockout!`,
+              url: `/game`,
+              tag: `munymo-game-${resolvedNextGame.id}`,
+            },
+            forMilestone: (n) => ({
+              title: `Today is your ${n}th game`,
+              body: `${resolvedNextGame.companyATicker} vs ${resolvedNextGame.companyBTicker} is live. Make it count.`,
+              url: `/game`,
+            }),
           });
         } catch (err) {
           console.warn("[Push] New game push notification failed:", err);

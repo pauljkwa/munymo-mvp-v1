@@ -863,10 +863,14 @@ export async function getSeasonStandings(from: string, to: string, memberIds?: n
       name: users.name,
       points: sql<string | number>`SUM(${dailyScores.totalScore})`,
       games: sql<string | number>`COUNT(*)`,
+      // All-time, for the milestone chip; `games` above is this window only.
+      // One stats row per user, so MAX just satisfies the GROUP BY.
+      allTimeGames: sql<string | number | null>`MAX(${leaderboardStats.gamesPlayed})`,
     })
     .from(dailyScores)
     .innerJoin(dailyGames, eq(dailyScores.gameId, dailyGames.id))
     .innerJoin(users, eq(dailyScores.userId, users.id))
+    .leftJoin(leaderboardStats, eq(leaderboardStats.userId, dailyScores.userId))
     .where(and(...conditions))
     .groupBy(dailyScores.userId, users.displayName, users.name);
 
@@ -876,8 +880,10 @@ export async function getSeasonStandings(from: string, to: string, memberIds?: n
     const games = Number(r.games);
     return { userId: r.userId, points, games, average: games > 0 ? Math.round((points / games) * 100) / 100 : 0 };
   });
+  const allTime = new Map(rows.map((r) => [r.userId, Number(r.allTimeGames ?? 0)]));
   return rankSeasonStandings(seasonRows).map((r) => ({
     ...r,
+    allTimeGames: allTime.get(r.userId) ?? 0,
     userName: names.get(r.userId) ?? null,
     isBenchmark: r.userId === BENCHMARK_BOT_ID,
   }));
@@ -939,6 +945,25 @@ export async function getLeaderboardStatForUser(userId: number) {
     .where(eq(leaderboardStats.userId, userId))
     .limit(1);
   return result[0];
+}
+
+/**
+ * All-time games played for many players in one query. Missing = none yet.
+ * With `scoredSince`, players whose last scored game is older are left out
+ * (lastUpdatedAt moves only when a pick of theirs is scored).
+ */
+export async function getGamesPlayedByUsers(userIds: number[], scoredSince?: Date): Promise<Map<number, number>> {
+  const db = await getDb();
+  if (!db || userIds.length === 0) return new Map();
+  const rows = await db
+    .select({ userId: leaderboardStats.userId, gamesPlayed: leaderboardStats.gamesPlayed })
+    .from(leaderboardStats)
+    .where(
+      scoredSince
+        ? and(inArray(leaderboardStats.userId, userIds), gte(leaderboardStats.lastUpdatedAt, scoredSince))
+        : inArray(leaderboardStats.userId, userIds)
+    );
+  return new Map(rows.map((r) => [r.userId, r.gamesPlayed]));
 }
 
 export async function upsertLeaderboardStat(userId: number) {

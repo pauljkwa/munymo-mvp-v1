@@ -11,6 +11,9 @@ import { LEADERBOARD_QUALIFICATION_GAMES as QUALIFY_GAMES, PERCENTILE_MIN_PLAYER
 // Golf-style ranking shared with the server so the two cannot disagree.
 import { assignCompetitionRanks, formatAverageScore } from "@shared/leaderboard";
 
+import MilestoneChip from "@/components/MilestoneChip";
+import { LEADERBOARD_CHIP_MIN, highestMilestoneReached } from "@shared/milestones";
+
 type Tab = "season" | "alltime";
 
 const medalColors = [
@@ -34,6 +37,12 @@ function Avatar({ name, isMe, isBenchmark, size = 8 }: { name: string | null; is
       {isBenchmark ? <Dices size={14} /> : (name ?? "?")[0]?.toUpperCase()}
     </div>
   );
+}
+
+/** All-time games played, shown from 50 up (lower would mark nearly everyone). */
+function NameChip({ games }: { games: number }) {
+  const milestone = highestMilestoneReached(games);
+  return milestone !== null && milestone >= LEADERBOARD_CHIP_MIN ? <MilestoneChip milestone={milestone} /> : null;
 }
 
 function BenchmarkPill() {
@@ -254,18 +263,21 @@ export default function Leaderboard() {
                             <div className="flex items-center gap-3 min-w-0">
                               <Avatar name={entry.userName} isMe={isMe} isBenchmark={entry.isBenchmark} />
                               <div className="min-w-0">
-                                <p
-                                  className="text-sm font-medium truncate"
-                                  style={{ color: isMe ? "var(--color-brand)" : "var(--color-foreground)" }}
-                                >
-                                  {entry.userName ?? "Anonymous"}
-                                  {isMe && (
-                                    <span className="ml-2 text-xs font-normal" style={{ color: "var(--color-brand)" }}>
-                                      (you)
-                                    </span>
-                                  )}
-                                  {entry.isBenchmark && <BenchmarkPill />}
-                                </p>
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <p
+                                    className="text-sm font-medium truncate"
+                                    style={{ color: isMe ? "var(--color-brand)" : "var(--color-foreground)" }}
+                                  >
+                                    {entry.userName ?? "Anonymous"}
+                                    {isMe && (
+                                      <span className="ml-2 text-xs font-normal" style={{ color: "var(--color-brand)" }}>
+                                        (you)
+                                      </span>
+                                    )}
+                                    {entry.isBenchmark && <BenchmarkPill />}
+                                  </p>
+                                  <NameChip games={entry.allTimeGames} />
+                                </div>
                                 <p className="sm:hidden text-[0.6875rem] truncate mt-0.5" style={{ color: "var(--color-subtle)" }}>
                                   {entry.isBenchmark ? "Benchmark · " : ""}{entry.games} {entry.games === 1 ? "game" : "games"} · avg {formatAverageScore(entry.average)}
                                 </p>
@@ -440,18 +452,21 @@ export default function Leaderboard() {
                             <div className="flex items-center gap-3 min-w-0">
                               <Avatar name={entry.userName} isMe={isMe} isBenchmark={entry.isBenchmark} />
                               <div className="min-w-0">
-                                <p
-                                  className="text-sm font-medium truncate"
-                                  style={{ color: isMe ? "var(--color-brand)" : "var(--color-foreground)" }}
-                                >
-                                  {entry.userName ?? "Anonymous"}
-                                  {isMe && (
-                                    <span className="ml-2 text-xs font-normal" style={{ color: "var(--color-brand)" }}>
-                                      (you)
-                                    </span>
-                                  )}
-                                  {entry.isBenchmark && <BenchmarkPill />}
-                                </p>
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <p
+                                    className="text-sm font-medium truncate"
+                                    style={{ color: isMe ? "var(--color-brand)" : "var(--color-foreground)" }}
+                                  >
+                                    {entry.userName ?? "Anonymous"}
+                                    {isMe && (
+                                      <span className="ml-2 text-xs font-normal" style={{ color: "var(--color-brand)" }}>
+                                        (you)
+                                      </span>
+                                    )}
+                                    {entry.isBenchmark && <BenchmarkPill />}
+                                  </p>
+                                  <NameChip games={entry.gamesPlayed} />
+                                </div>
                                 <p className="sm:hidden text-[0.6875rem] truncate mt-0.5" style={{ color: "var(--color-subtle)" }}>
                                   {entry.isBenchmark ? "Benchmark · " : ""}{entry.gamesPlayed} of {entry.availableGames} games
                                 </p>

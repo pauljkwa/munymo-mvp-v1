@@ -7,7 +7,8 @@ import MoFourMetricsCard from "@/components/MoFourMetricsCard";
 import PerfectScoreConfetti from "@/components/PerfectScoreConfetti";
 import MoreToPlay from "@/components/MoreToPlay";
 import ShareResultButton from "@/components/ShareResultButton";
-import { computeMilestones } from "@shared/milestones";
+import MilestoneCard from "@/components/MilestoneCard";
+import { computeMilestones, milestoneRecords } from "@shared/milestones";
 import {
   LEADERBOARD_QUALIFICATION_GAMES,
   SCORE_WEIGHTS,
@@ -135,6 +136,11 @@ export default function GameResult() {
       : null;
   const dayKind = game.dayKind ?? null;
 
+  // Set only when this page is the signed-in player's Nth scored game. Their
+  // own history, so it stays on this page for every later visit.
+  const milestone =
+    isAuthenticated && history ? milestoneRecords(history).find((r) => r.gameId === gameId) : undefined;
+
   const scoreColour =
     !myScore ? "var(--color-subtle)"
     : myScore.totalScore >= 80 ? "var(--color-success)"
@@ -161,6 +167,11 @@ export default function GameResult() {
           }}
         >
           <Trophy size={40} className="mx-auto mb-4" style={{ color: "var(--color-brand)" }} />
+          {milestone && (
+            <p className="text-xs font-semibold uppercase tracking-widest mb-1" style={{ color: "var(--color-brand)" }}>
+              Result · game {milestone.milestone}
+            </p>
+          )}
           <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: "var(--color-brand)" }}>
             {new Date(`${game.gameDate}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })} — {deadHeat ? "Dead heat" : "Winner"}
           </p>
@@ -357,6 +368,9 @@ export default function GameResult() {
             </div>
           </div>
         )}
+
+        {/* ── Games-played milestone record ── */}
+        {milestone && <MilestoneCard record={milestone} game={game} />}
 
         {/* ── Didn't play state ── */}
         {isAuthenticated && !myPick && (
