@@ -39,7 +39,10 @@ function Avatar({ name, isMe, isBenchmark, size = 8 }: { name: string | null; is
   );
 }
 
-/** All-time games played, shown from 50 up (lower would mark nearly everyone). */
+/**
+ * All-time games played, shown from 50 up (lower would mark nearly everyone).
+ * Never on the Coin Flip benchmark: it is a yardstick, not a competitor.
+ */
 function NameChip({ games }: { games: number }) {
   const milestone = highestMilestoneReached(games);
   return milestone !== null && milestone >= LEADERBOARD_CHIP_MIN ? <MilestoneChip milestone={milestone} /> : null;
@@ -276,7 +279,7 @@ export default function Leaderboard() {
                                     )}
                                     {entry.isBenchmark && <BenchmarkPill />}
                                   </p>
-                                  <NameChip games={entry.allTimeGames} />
+                                  {!entry.isBenchmark && <NameChip games={entry.allTimeGames} />}
                                 </div>
                                 <p className="sm:hidden text-[0.6875rem] truncate mt-0.5" style={{ color: "var(--color-subtle)" }}>
                                   {entry.isBenchmark ? "Benchmark · " : ""}{entry.games} {entry.games === 1 ? "game" : "games"} · avg {formatAverageScore(entry.average)}
@@ -465,7 +468,7 @@ export default function Leaderboard() {
                                     )}
                                     {entry.isBenchmark && <BenchmarkPill />}
                                   </p>
-                                  <NameChip games={entry.gamesPlayed} />
+                                  {!entry.isBenchmark && <NameChip games={entry.gamesPlayed} />}
                                 </div>
                                 <p className="sm:hidden text-[0.6875rem] truncate mt-0.5" style={{ color: "var(--color-subtle)" }}>
                                   {entry.isBenchmark ? "Benchmark · " : ""}{entry.gamesPlayed} of {entry.availableGames} games
